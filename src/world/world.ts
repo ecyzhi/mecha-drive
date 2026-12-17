@@ -259,8 +259,8 @@ export function createWorld(seed = 1337): World {
     return Math.abs(dx) < 88 * templeScale && dz > (-temple.depth - 8) * templeScale;
   };
   for (const p of pillars) {
-    addSpots(scatterOnPillar(p, 10, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
-    addSpots(cliffSpots(p, p.spec.seed * 17 + 3), 0.75);
+    addSpots(scatterOnPillar(p, 8, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
+    addSpots(cliffSpots(p, p.spec.seed * 17 + 3).filter((_, i) => i % 3 === 0), 0.75);
   }
   for (const isl of islands) {
     if (isl === crystal) continue;

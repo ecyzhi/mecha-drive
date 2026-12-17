@@ -348,7 +348,7 @@ export class Mech {
     const col: number[] = [];
     const idx: number[] = [];
     const rows = [0, 0.55, 1];
-    const glowAt = [0.2, 0.42, 1.5];
+    const glowAt = [0.3, 0.6, 2.0];
     for (let i = 0; i <= N; i++) {
       const u = i / N;
       const w = lerp(root, tip, Math.pow(u, 0.8));
@@ -436,7 +436,7 @@ export class Mech {
   /** A streamlined falcon helmet with a cyan visor slit and long fins sweeping back. */
   private buildHead(B: THREE.Group) {
     const head = new THREE.Group();
-    head.position.set(0, 2.45, -0.05);
+    head.position.set(0, 2.62, -0.08);
     B.add(head);
     head.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.42, 14), this.m.frame), 0, 0.12, 0));
     // Helmet shell, long front to back, narrowing to a beak over the visor.
@@ -569,11 +569,11 @@ export class Mech {
     knee.add(this.at(this.shell(0.18, 0.07, 0.06, 'glow', { n: 0.5, seg: 10 }), 0, -0.12, -0.55));
     knee.add(this.at(this.shell(0.48, 2.0, 0.48, 'frame', { n: 0.6 }), 0, -1.15, 0.02));
     // Shin: long and flared toward the ankle like a greave.
-    knee.add(this.at(this.trimmed(0.82, 2.05, 0.68, 'primary', { n: 0.55, top: 0.86, bottom: 1.0, bend: -0.04 }, 0.04), 0, -1.2, -0.16));
+    knee.add(this.at(this.trimmed(0.7, 2.05, 0.58, 'primary', { n: 0.5, top: 1.0, bottom: 0.72, bend: -0.04 }, 0.04), 0, -1.2, -0.14));
     // Navy calf with the thruster.
-    knee.add(this.at(this.shell(0.74, 1.7, 0.6, 'secondary', { n: 0.55, top: 1.0, bottom: 0.7, bend: -0.08 }), 0, -1.05, 0.32));
-    knee.add(this.at(this.shell(0.24, 0.06, 0.05, 'glow', { n: 0.5, seg: 10 }), 0, -1.0, 0.64));
-    this.thruster(knee, 0, -2.0, 0.42, 0.55, 0.5);
+    knee.add(this.at(this.shell(0.56, 1.6, 0.46, 'secondary', { n: 0.5, top: 1.0, bottom: 0.6, bend: -0.08 }), 0, -1.0, 0.26));
+    knee.add(this.at(this.shell(0.2, 0.06, 0.05, 'glow', { n: 0.5, seg: 10 }), 0, -0.9, 0.5));
+    this.thruster(knee, 0, -1.9, 0.34, 0.45, 0.45);
 
     // Ankle and a pointed foot with a heel spur.
     knee.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 20), this.m.trim), 0, -2.3, 0, Math.PI / 2, 0, 0));
@@ -647,11 +647,13 @@ export class Mech {
       // Navy spine with a gold leading edge.
       const spine = this.rimmed(
         [
-          [0, -0.16],
-          [L * 0.85, -0.1],
+          [0, -0.3],
+          [L * 0.5, -0.17],
+          [L * 0.88, -0.07],
           [L, 0.02],
-          [L * 0.85, 0.12],
-          [0, 0.16],
+          [L * 0.85, 0.1],
+          [L * 0.4, 0.2],
+          [0, 0.3],
         ],
         0.12,
         'secondary',

@@ -48,7 +48,7 @@ composer.addPass(new RenderPass(scene, camera));
 const cloudPass = new CloudPass(camera, createCloudNoise(64));
 composer.addPass(cloudPass);
 const shaftPass = new LightShaftPass(camera);
-shaftPass.strength = 0.9;
+shaftPass.strength = 1.05;
 composer.addPass(shaftPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.95);
 composer.addPass(bloom);

@@ -80,11 +80,12 @@ const lattice = latticeTexture();
 const M = {
   marble: new THREE.MeshStandardMaterial({ color: '#ece7dc', roughness: 0.55 }),
   wall: blockStone('#b8ab95', [2.6, 1.15]),
-  paving: blockStone('#b3ab9b', [3.2, 3.2]),
+  paving: blockStone('#c8b89a', [3.2, 3.2]),
   red: new THREE.MeshStandardMaterial({ color: '#a02c20', roughness: 0.55 }),
   redDark: new THREE.MeshStandardMaterial({ color: '#5e1f18', roughness: 0.7 }),
+  glaze: new THREE.MeshStandardMaterial({ color: '#3e7a5a', roughness: 0.4 }),
   teal: new THREE.MeshStandardMaterial({ color: '#2f7468', roughness: 0.6 }),
-  tile: new THREE.MeshStandardMaterial({ color: '#7d2e24', roughness: 0.5, metalness: 0.05 }),
+  tile: new THREE.MeshStandardMaterial({ color: '#9c4630', roughness: 0.5, metalness: 0.05 }),
   roofUnder: new THREE.MeshStandardMaterial({ color: '#3b2a24', roughness: 0.85, side: THREE.BackSide }),
   gold: new THREE.MeshStandardMaterial({ color: '#d4a24a', roughness: 0.3, metalness: 0.9 }),
   bronze: new THREE.MeshStandardMaterial({ color: '#6a5030', roughness: 0.45, metalness: 0.8 }),
@@ -165,11 +166,11 @@ function roof(w: number, d: number, h: number, overhang: number): THREE.Group {
   g.add(new THREE.Mesh(fgeo, new THREE.MeshStandardMaterial({ color: '#2f7468', roughness: 0.6, side: THREE.DoubleSide })));
 
   // Ridge with end ornaments, and ridges down each hip.
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeHalf * 2 + 1.6, 1.3, 1.1), M.redDark);
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(ridgeHalf * 2 + 1.6, 1.3, 1.1), M.glaze);
   ridge.position.y = h + 0.5;
   g.add(ridge);
   for (const s of [-1, 1]) {
-    const orn = new THREE.Mesh(new THREE.ConeGeometry(0.7, 2.8, 6), M.gold);
+    const orn = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.8, 6), M.gold);
     orn.position.set(s * (ridgeHalf + 0.8), h + 2.2, 0);
     orn.rotation.z = -s * 0.25;
     g.add(orn);
@@ -182,8 +183,8 @@ function roof(w: number, d: number, h: number, overhang: number): THREE.Group {
       const mid = a.clone().lerp(b, 0.5);
       mid.y = heightAt(mid.x, mid.z).y + 0.4;
       const curve = new THREE.QuadraticBezierCurve3(a, mid.clone().multiplyScalar(2).sub(a.clone().lerp(b, 0.5)), b);
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.45, 6), M.redDark));
-      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.8, 6), M.gold);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.45, 6), M.glaze));
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.25, 1.0, 6), M.gold);
       tip.position.copy(b).add(new THREE.Vector3(sx * 0.4, 0.8, sz * 0.4));
       tip.rotation.set(sz * 0.6, 0, -sx * 0.6);
       g.add(tip);
@@ -397,8 +398,8 @@ export function createTemple(front: number): Temple {
   const F = front;
 
   // Lower terrace: a block-stone retaining wall dropping down the cliff face.
-  const lw = 150;
-  const ld = 72;
+  const lw = 124;
+  const ld = 58;
   const lz = -F + ld / 2;
   // Battered: wider at the foot, which sinks into the cliff.
   const lower = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.12, 32, 4, 1).rotateY(Math.PI / 4).scale(lw / Math.SQRT2, 1, ld / Math.SQRT2), M.wall);
@@ -413,8 +414,8 @@ export function createTemple(front: number): Temple {
   rails.rect(0, lz, lw - 1, ld - 1, 0.4, [[2, 0, 18]]);
 
   // Upper terrace, 7 m higher, with a central stair.
-  const uw = 118;
-  const ud = 64;
+  const uw = 104;
+  const ud = 58;
   const uz = -F + ld + ud / 2;
   const upper = new THREE.Mesh(new THREE.BoxGeometry(uw, 30, ud), M.wall);
   upper.position.set(0, 7 - 15, uz);
@@ -445,12 +446,12 @@ export function createTemple(front: number): Temple {
   g.add(main);
   for (const s of [-1, 1]) {
     const side = hall(28, 16, 7, 1);
-    side.position.set(s * 57, 0.4, lz + 8);
+    side.position.set(s * 46, 0.4, lz + 10);
     side.rotation.y = (s * Math.PI) / 2;
     g.add(side);
     // Corner pavilions on the front of the lower terrace.
     const pav = hall(10, 10, 5, 1);
-    pav.position.set(s * 60, 0.4, -F + 12);
+    pav.position.set(s * 50, 0.4, -F + 9);
     g.add(pav);
   }
 
@@ -486,12 +487,12 @@ export function createTemple(front: number): Temple {
   });
 
   const trees = [
-    new THREE.Vector3(-26, 0.4, lz - 18),
-    new THREE.Vector3(24, 0.4, lz - 22),
-    new THREE.Vector3(-34, 0.4, lz + 14),
-    new THREE.Vector3(36, 0.4, lz + 16),
-    new THREE.Vector3(-48, 7.4, uz + 10),
-    new THREE.Vector3(50, 7.4, uz + 6),
+    new THREE.Vector3(-20, 0.4, lz - 14),
+    new THREE.Vector3(19, 0.4, lz - 17),
+    new THREE.Vector3(-22, 0.4, lz + 12),
+    new THREE.Vector3(23, 0.4, lz + 14),
+    new THREE.Vector3(-43, 7.4, uz + 12),
+    new THREE.Vector3(44, 7.4, uz + 6),
   ];
   return { group: g, trees, depth: -F + ld + ud };
 }
