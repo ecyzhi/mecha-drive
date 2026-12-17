@@ -35,6 +35,38 @@ export function getRockMaterial(): THREE.MeshStandardMaterial {
       metalness: 0.0,
       flatShading: true,
     });
+    // Per-pixel grass/rock mottling and strata so the flat-shaded islands don't look like plain facets.
+    rockMaterial.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSurfPos;\nvarying vec3 vSurfN;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurfPos = position;\nvSurfN = normal;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vSurfPos;
+varying vec3 vSurfN;
+float surfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float surfNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(surfHash(i), surfHash(i + vec2(1.0, 0.0)), f.x), mix(surfHash(i + vec2(0.0, 1.0)), surfHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+{
+  vec2 sp = abs(vSurfN.y) > 0.55 ? vSurfPos.xz : vec2(atan(vSurfPos.z, vSurfPos.x) * 30.0, vSurfPos.y);
+  float sn1 = surfNoise(sp * 0.35);
+  float sn2 = surfNoise(sp * 1.6 + 7.3);
+  float strata = 0.5 + 0.5 * sin(vSurfPos.y * 0.14 + sn1 * 3.0);
+  float rock = 1.0 - smoothstep(0.45, 0.75, vSurfN.y);
+  diffuseColor.rgb *= mix(0.9, 1.1, sn1) * mix(1.0, 0.88 + 0.2 * strata, rock * 0.7) * (1.0 + (sn2 - 0.5) * 0.12);
+}`,
+        );
+    };
   }
   return rockMaterial;
 }

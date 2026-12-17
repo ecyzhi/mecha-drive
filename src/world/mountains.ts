@@ -286,12 +286,12 @@ export function createPeak(spec: PeakSpec): { group: THREE.Group; peaks: Peak[];
       },
     });
     // Pines clinging to ledges near the top
-    const n = Math.round(r / 4.5);
+    const n = Math.round(r / 9);
     for (let i = 0; i < n; i++) {
-      const t = 0.52 + rand() * 0.45;
+      const t = 0.86 + rand() * 0.11;
       const y = base + t * (h - base);
       const a = rand() * Math.PI * 2;
-      const rr = profileR(y) * 1.12;
+      const rr = profileR(y) * 1.04;
       pinePoints.push(new THREE.Vector3(x + Math.cos(a) * rr, y, z + Math.sin(a) * rr));
     }
   };

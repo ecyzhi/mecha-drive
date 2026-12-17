@@ -248,6 +248,43 @@ export function createWorld(seed = 1337): World {
   trunkMesh.castShadow = true;
   group.add(trunkMesh);
 
+  // --- Grass tufts and wildflowers on the island tops ---
+  const tuftPts: { p: THREE.Vector3; s: number; yaw: number }[] = [];
+  const flowerPts: { p: THREE.Vector3; s: number; hue: number }[] = [];
+  for (const isl of islands) {
+    if (isl === crystal) continue;
+    const count = Math.round((isl.radius * isl.radius) / 48);
+    const pts = scatterOnIsland(isl, count, 0.95, isl.seed * 29 + 3);
+    for (const p of pts) {
+      if (isl === shrine && Math.hypot(p.x - isl.x, p.z - isl.z) < 130) continue;
+      tuftPts.push({ p, s: 0.5 + rand() * 0.6, yaw: rand() * Math.PI * 2 });
+      if (rand() < 0.14) flowerPts.push({ p, s: 0.5 + rand() * 0.5, hue: rand() });
+    }
+  }
+  const tuftGeo = new THREE.ConeGeometry(1.1, 2.0, 3, 1, true).translate(0, 1.0, 0);
+  const tuftMat = new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true, side: THREE.DoubleSide });
+  const tuftMesh = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftPts.length);
+  tuftPts.forEach((t, i) => {
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), t.yaw);
+    m.compose(t.p, q, sc.set(t.s, t.s * (0.8 + rand() * 0.7), t.s));
+    tuftMesh.setMatrixAt(i, m);
+    c.set('#4f8f35').lerp(new THREE.Color('#aed468'), rand());
+    tuftMesh.setColorAt(i, c);
+  });
+  tuftMesh.receiveShadow = true;
+  group.add(tuftMesh);
+  const flowerGeo = new THREE.IcosahedronGeometry(0.42, 0);
+  const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.8, flatShading: true, emissive: '#332211', emissiveIntensity: 0.25 });
+  const flowerMesh = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerPts.length);
+  const flowerHues = ['#ffd6e8', '#fff4b8', '#ff9fc0', '#e8f0ff', '#ffbb66'];
+  flowerPts.forEach((f, i) => {
+    m.compose(new THREE.Vector3(f.p.x, f.p.y + 1.5 * f.s, f.p.z), q.identity(), sc.set(f.s, f.s, f.s));
+    flowerMesh.setMatrixAt(i, m);
+    c.set(flowerHues[Math.floor(f.hue * flowerHues.length)]);
+    flowerMesh.setColorAt(i, c);
+  });
+  group.add(flowerMesh);
+
   // --- Waterfalls pouring into the cloud sea ---
   const addFalls = (isl: Island, angles: number[], width: number) => {
     for (const a of angles) {

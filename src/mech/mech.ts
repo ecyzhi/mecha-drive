@@ -14,9 +14,9 @@ export interface Paint {
 }
 
 export const PAINTS: Paint[] = [
-  { id: 'seraph', name: 'Seraph', primary: '#f0f2f6', secondary: '#3a3fb0', trim: '#e6ac5a', glow: '#5fe8ff', trail: '#8fe4ff' },
-  { id: 'ronin', name: 'Verdant Ronin', primary: '#e8ebe7', secondary: '#3f6b84', trim: '#e2782c', glow: '#62ff8f', trail: '#7dffa8' },
-  { id: 'ivory', name: 'Ivory Lancer', primary: '#efe9dd', secondary: '#9e2229', trim: '#d6a54e', glow: '#4fd8ff', trail: '#ff5a48' },
+  { id: 'seraph', name: 'Seraph', primary: '#d6dbe5', secondary: '#3a3fb0', trim: '#e6ac5a', glow: '#5fe8ff', trail: '#8fe4ff' },
+  { id: 'ronin', name: 'Verdant Ronin', primary: '#d5d8d4', secondary: '#3f6b84', trim: '#e2782c', glow: '#62ff8f', trail: '#7dffa8' },
+  { id: 'ivory', name: 'Ivory Lancer', primary: '#ded8cd', secondary: '#9e2229', trim: '#d6a54e', glow: '#4fd8ff', trail: '#ff5a48' },
   { id: 'midnight', name: 'Midnight Gold', primary: '#2a3144', secondary: '#151a26', trim: '#e2b45a', glow: '#ffae4a', trail: '#ffc46a' },
   { id: 'ember', name: 'Ember Hawk', primary: '#3a2b2b', secondary: '#e2512f', trim: '#ffd27a', glow: '#ff9a3a', trail: '#ff7a2f' },
 ];
@@ -123,15 +123,23 @@ export class Mech {
 
   constructor() {
     const primary = new THREE.MeshPhysicalMaterial({
-      color: '#e8ebf0',
-      roughness: 0.3,
-      metalness: 0.1,
-      clearcoat: 1,
-      clearcoatRoughness: 0.1,
-      iridescence: 0.2,
+      color: '#d6dbe5',
+      roughness: 0.42,
+      metalness: 0.15,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.22,
+      iridescence: 0.25,
       iridescenceIOR: 1.3,
+      envMapIntensity: 0.75,
     });
-    const secondary = new THREE.MeshPhysicalMaterial({ color: '#22315c', roughness: 0.34, metalness: 0.4, clearcoat: 1, clearcoatRoughness: 0.14 });
+    const secondary = new THREE.MeshPhysicalMaterial({
+      color: '#22315c',
+      roughness: 0.42,
+      metalness: 0.35,
+      clearcoat: 0.5,
+      clearcoatRoughness: 0.24,
+      envMapIntensity: 0.75,
+    });
     addPanelDetail(primary, 1.6, 0.4);
     addPanelDetail(secondary, 1.3, 0.35);
     this.m = {
@@ -139,7 +147,7 @@ export class Mech {
       secondary,
       trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.24 }),
       frame: new THREE.MeshStandardMaterial({ color: '#262a33', metalness: 0.8, roughness: 0.4 }),
-      glow: new THREE.MeshStandardMaterial({ color: '#5fe8ff', emissive: '#5fe8ff', emissiveIntensity: 2.6 }),
+      glow: new THREE.MeshStandardMaterial({ color: '#5fe8ff', emissive: '#5fe8ff', emissiveIntensity: 1.8 }),
       flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
       energy: new THREE.MeshBasicMaterial({
         color: '#8fe9ff',
@@ -955,14 +963,14 @@ export class Mech {
     const k = (r: number) => Math.min(1, dt * r);
     const thrust = s.landed ? 0.05 : 0.25 + s.throttle * 0.75 + (s.boost ? 0.9 : 0);
     (this.m.flame as THREE.MeshBasicMaterial).opacity = 0.35 + thrust * 0.4;
-    (this.m.energy as THREE.MeshBasicMaterial).opacity = 0.24 + thrust * 0.16 + Math.sin(this.t * 3.1) * 0.03;
+    (this.m.energy as THREE.MeshBasicMaterial).opacity = 0.15 + thrust * 0.13 + Math.sin(this.t * 3.1) * 0.025;
     for (const f of this.flames) {
       const flicker = 0.85 + Math.sin(this.t * 60 + f.mesh.id) * 0.08 + Math.random() * 0.1;
       const len = Math.max(0.02, thrust * flicker);
       f.mesh.scale.set(f.size, f.size * len, f.size);
       f.mesh.position.set(f.exit.x, f.exit.y - 2 * f.size * len, f.exit.z);
     }
-    this.light.intensity = 12 + thrust * 40;
+    this.light.intensity = 8 + thrust * 26;
 
     const sweep = THREE.MathUtils.clamp((s.speed - 60) / 160, 0, 1);
     const targetSpread = s.landed ? 0 : s.boost ? 1.12 : 1 - sweep * 0.18;

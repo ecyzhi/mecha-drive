@@ -612,25 +612,33 @@ export function createPines(points: THREE.Vector3[], seed = 1): THREE.Group {
   let s = seed;
   const rand = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const trunkGeo = new THREE.CylinderGeometry(0.5, 1.1, 10, 5).translate(0, 5, 0);
-  const canopyGeo = new THREE.SphereGeometry(1, 7, 5).scale(5, 1.4, 5);
-  const trunks = new THREE.InstancedMesh(trunkGeo, woodDark, points.length);
-  const canopies = new THREE.InstancedMesh(canopyGeo, new THREE.MeshStandardMaterial({ color: '#3f5a36', roughness: 0.9, flatShading: true }), points.length * 2);
+  const canopyGeo = new THREE.SphereGeometry(1, 7, 5).scale(6, 1.8, 6);
+  const trunks = new THREE.InstancedMesh(
+    trunkGeo,
+    new THREE.MeshStandardMaterial({ color: '#5a4636', roughness: 0.9, flatShading: true }),
+    points.length,
+  );
+  const canopies = new THREE.InstancedMesh(
+    canopyGeo,
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, flatShading: true, emissive: '#16290f', emissiveIntensity: 0.3 }),
+    points.length * 2,
+  );
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
   const sc = new THREE.Vector3();
   const c = new THREE.Color();
   points.forEach((p, i) => {
-    const size = 0.8 + rand() * 1.2;
-    e.set((rand() - 0.5) * 0.9, rand() * 6, (rand() - 0.5) * 0.9);
+    const size = 0.85 + rand() * 1.05;
+    e.set((rand() - 0.5) * 0.35, rand() * 6, (rand() - 0.5) * 0.35);
     q.setFromEuler(e);
     m.compose(p, q, sc.set(size, size, size));
     trunks.setMatrixAt(i, m);
     for (let k = 0; k < 2; k++) {
-      const off = new THREE.Vector3((rand() - 0.5) * 6, 8 + k * 3, (rand() - 0.5) * 6).multiplyScalar(size).applyQuaternion(q);
+      const off = new THREE.Vector3((rand() - 0.5) * 5, 8 + k * 2.6, (rand() - 0.5) * 5).multiplyScalar(size);
       m.compose(p.clone().add(off), new THREE.Quaternion(), sc.set(size * (1 - k * 0.3), size, size * (1 - k * 0.3)));
       canopies.setMatrixAt(i * 2 + k, m);
-      canopies.setColorAt(i * 2 + k, c.set('#2f5233').lerp(new THREE.Color('#61833f'), rand()));
+      canopies.setColorAt(i * 2 + k, c.set('#3a7a45').lerp(new THREE.Color('#7fa955'), rand()));
     }
   });
   trunks.castShadow = canopies.castShadow = true;

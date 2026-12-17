@@ -49,7 +49,7 @@ composer.addPass(cloudPass);
 const shaftPass = new LightShaftPass(camera);
 shaftPass.strength = 0.85;
 composer.addPass(shaftPass);
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.5, 1.1);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.26, 0.45, 1.2);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 // Step budget, step growth with distance, and cloud buffer resolution per graphics level.
@@ -129,8 +129,8 @@ function applyQuality(q: Quality) {
   }
   const fancy = q !== 'low';
   bloom.enabled = fancy;
-  bloom.strength = q === 'ultra' ? 0.45 : 0.32;
-  bloom.threshold = 1.15; // bright cloud tops should not haze the whole frame
+  bloom.strength = q === 'ultra' ? 0.38 : 0.26;
+  bloom.threshold = 1.2; // bright cloud tops should not haze the whole frame
   cloudPass.enabled = fancy;
   shaftPass.enabled = fancy;
   cloudPass.setQuality(...CLOUD_QUALITY[q]);

@@ -236,7 +236,7 @@ Units are metres. Y is up and the start faces north (−Z).
 1. **Mech fidelity.** It reads like the references from behind and above (the chase view), but it is still blocky from the front. The shoulders, chest and helmet are where the reference sheets have more curvature and layering. Lathe or curved-loft helpers would get closer than extrusions.
 2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
-4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
+4. **Islands** now add per-pixel grass/rock mottling and strata in the rock material shader, plus instanced grass tufts and wildflowers on the tops. Wind sway on the tufts is still missing, and the tree canopies remain flat-shaded.
 5. **Mobile and low-end GPUs are untested on real devices.** Touch controls exist. Check that Low quality stays above 30 FPS.
 6. Possible additions the owner has shown interest in: stronger golden-hour mood (warmer key light, god rays through peaks), and more of the key-art composition (more bridges and terraces around the temple).
 

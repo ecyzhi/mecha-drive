@@ -9,9 +9,9 @@ let lampMat: THREE.MeshStandardMaterial | null = null;
  * arch under each end, posts, timber rails and a few warm lanterns.
  */
 export function createBridge(a: THREE.Vector3, b: THREE.Vector3, width = 13): THREE.Group {
-  stoneMat ??= new THREE.MeshStandardMaterial({ color: '#b9a78d', roughness: 0.92, flatShading: true });
-  woodMat ??= new THREE.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.8 });
-  lampMat ??= new THREE.MeshStandardMaterial({ color: '#ffd38a', emissive: '#ffb45a', emissiveIntensity: 2.2 });
+  stoneMat ??= new THREE.MeshStandardMaterial({ color: '#c0ae94', roughness: 0.92, flatShading: true });
+  woodMat ??= new THREE.MeshStandardMaterial({ color: '#8a322a', roughness: 0.6, metalness: 0.1 });
+  lampMat ??= new THREE.MeshStandardMaterial({ color: '#ffd38a', emissive: '#ffb45a', emissiveIntensity: 1.8 });
 
   const g = new THREE.Group();
   const k = width / 9; // heights scale with the width
