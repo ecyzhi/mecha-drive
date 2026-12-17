@@ -51,7 +51,13 @@ composer.addPass(shaftPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
-const CLOUD_QUALITY: Record<Quality, [number, number]> = { low: [0, 0], medium: [64, 0.024], high: [96, 0.016], ultra: [140, 0.01] };
+// Step budget, step growth with distance, and cloud buffer resolution per graphics level.
+const CLOUD_QUALITY: Record<Quality, [number, number, number]> = {
+  low: [0, 0, 0.5],
+  medium: [56, 0.024, 0.5],
+  high: [96, 0.016, 0.5],
+  ultra: [128, 0.011, 0.75],
+};
 
 let resolutionScale = 1;
 function basePixelRatio(q: Quality) {
@@ -59,8 +65,11 @@ function basePixelRatio(q: Quality) {
   return q === 'low' ? 0.7 : q === 'medium' ? 1 : q === 'high' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
 }
 function resize() {
-  const pr = basePixelRatio(settings.quality) * resolutionScale;
-  renderer.setPixelRatio(pr);
+  const base = basePixelRatio(settings.quality);
+  const pr = base * resolutionScale;
+  // With post-processing, dynamic resolution only shrinks the internal buffers, so the
+  // canvas itself is never reallocated mid-flight (which would flash a blank frame).
+  renderer.setPixelRatio(settings.quality === 'low' ? pr : base);
   renderer.setSize(innerWidth, innerHeight, false);
   composer.setPixelRatio(pr);
   composer.setSize(innerWidth, innerHeight);
@@ -659,7 +668,7 @@ function boot() {
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
-  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom }, camera };
+  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom }, camera, mech };
 }
 
 requestAnimationFrame(() => setTimeout(boot, 30));

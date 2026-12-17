@@ -101,7 +101,6 @@ export function createCloudNoise(size = 64): THREE.Data3DTexture {
 const cloudFrag = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
-uniform sampler2D tDiffuse;
 uniform sampler2D tDepth;
 uniform sampler3D uNoise;
 uniform mat4 uInvProj;
@@ -242,7 +241,6 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
 }
 
 void main() {
-  vec4 scene = texture2D(tDiffuse, vUv);
   float depth = texture2D(tDepth, vUv).x;
   vec4 v = uInvProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
   vec3 rd = normalize((uCamWorld * vec4(v.xyz / v.w, 0.0)).xyz);
@@ -278,18 +276,67 @@ void main() {
     light *= 1.0 - edge;
     trans = mix(trans, 1.0, edge);
   }
-  // Alpha carries how much open sky shows through, for the light shaft pass.
-  float skyMask = depth >= 0.99999 ? trans : 0.0;
-  gl_FragColor = vec4(scene.rgb * trans + light, skyMask);
+  gl_FragColor = vec4(light, trans);
 }`;
 
 const quadVert = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
+/**
+ * Puts the low-resolution clouds over the full-resolution scene. Each pixel takes the
+ * four nearest cloud texels, weighted by how close their scene depth is to its own,
+ * so silhouettes of the mech and the peaks stay sharp.
+ */
+const compositeFrag = /* glsl */ `
+precision highp float;
+uniform sampler2D tDiffuse;
+uniform sampler2D tDepth;
+uniform sampler2D tCloud;
+uniform vec2 uLowSize;
+uniform float uNear;
+uniform float uFar;
+varying vec2 vUv;
+float linearDepth(float d) {
+  float z = d * 2.0 - 1.0;
+  return (2.0 * uNear * uFar) / (uFar + uNear - z * (uFar - uNear));
+}
+void main() {
+  vec4 scene = texture2D(tDiffuse, vUv);
+  // One bad pixel would otherwise smear across the whole frame through bloom.
+  if (any(isnan(scene.rgb)) || any(isinf(scene.rgb))) scene.rgb = vec3(0.0);
+  float d0raw = texture2D(tDepth, vUv).x;
+  float d0 = linearDepth(d0raw);
+  vec2 p = vUv * uLowSize - 0.5;
+  vec2 base = floor(p);
+  vec2 f = p - base;
+  vec4 acc = vec4(0.0);
+  float wsum = 0.0;
+  for (int j = 0; j < 2; j++) {
+    for (int i = 0; i < 2; i++) {
+      vec2 cell = clamp(base + vec2(i, j), vec2(0.0), uLowSize - 1.0);
+      vec2 cuv = (cell + 0.5) / uLowSize;
+      float dk = linearDepth(texture2D(tDepth, cuv).x);
+      float bw = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
+      float w = bw / (1e-3 + abs(dk - d0) / max(d0, 1.0) * 40.0) + 1e-5;
+      acc += texture2D(tCloud, cuv) * w;
+      wsum += w;
+    }
+  }
+  vec4 c = acc / wsum;
+  // Alpha carries how much open sky shows through, for the light shaft pass.
+  float skyMask = d0raw >= 0.99999 ? c.a : 0.0;
+  gl_FragColor = vec4(scene.rgb * c.a + c.rgb, skyMask);
+}`;
+
 export class CloudPass extends Pass {
   private readonly quad: FullScreenQuad;
   readonly material: THREE.ShaderMaterial;
+  private readonly composite: THREE.ShaderMaterial;
+  private readonly lowRT: THREE.WebGLRenderTarget;
+  private scale = 0.5;
+  private width = 1;
+  private height = 1;
 
   constructor(private readonly camera: THREE.PerspectiveCamera, noise: THREE.Data3DTexture) {
     super();
@@ -298,7 +345,6 @@ export class CloudPass extends Pass {
       fragmentShader: cloudFrag,
       uniforms: {
         ...atmosphereUniforms,
-        tDiffuse: { value: null },
         tDepth: { value: null },
         uNoise: { value: noise },
         uInvProj: { value: new THREE.Matrix4() },
@@ -311,28 +357,66 @@ export class CloudPass extends Pass {
       depthTest: false,
       depthWrite: false,
     });
+    this.composite = new THREE.ShaderMaterial({
+      vertexShader: quadVert,
+      fragmentShader: compositeFrag,
+      uniforms: {
+        tDiffuse: { value: null },
+        tDepth: { value: null },
+        tCloud: { value: null },
+        uLowSize: { value: new THREE.Vector2(1, 1) },
+        uNear: { value: camera.near },
+        uFar: { value: camera.far },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.lowRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
     this.quad = new FullScreenQuad(this.material);
   }
 
-  /** Step budget per pixel and how fast steps grow with distance. */
-  setQuality(steps: number, stepK: number) {
+  /** Step budget per pixel, how fast steps grow with distance, and the cloud buffer's resolution scale. */
+  setQuality(steps: number, stepK: number, scale: number) {
     this.material.uniforms.uSteps.value = steps;
     this.material.uniforms.uStepK.value = stepK;
+    this.scale = scale;
+    this.setSize(this.width, this.height);
+  }
+
+  setSize(width: number, height: number) {
+    this.width = width;
+    this.height = height;
+    const w = Math.max(1, Math.ceil(width * this.scale));
+    const h = Math.max(1, Math.ceil(height * this.scale));
+    this.lowRT.setSize(w, h);
+    this.composite.uniforms.uLowSize.value.set(w, h);
   }
 
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
     const u = this.material.uniforms;
-    u.tDiffuse.value = readBuffer.texture;
     u.tDepth.value = readBuffer.depthTexture;
     u.uInvProj.value.copy(this.camera.projectionMatrixInverse);
     u.uCamWorld.value.copy(this.camera.matrixWorld);
     u.uCamPos.value.copy(this.camera.position);
+    this.quad.material = this.material;
+    renderer.setRenderTarget(this.lowRT);
+    this.quad.render(renderer);
+
+    const c = this.composite.uniforms;
+    c.tDiffuse.value = readBuffer.texture;
+    c.tDepth.value = readBuffer.depthTexture;
+    c.tCloud.value = this.lowRT.texture;
+    c.uNear.value = this.camera.near;
+    c.uFar.value = this.camera.far;
+    this.quad.material = this.composite;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
   }
 
   dispose() {
     this.material.dispose();
+    this.composite.dispose();
+    this.lowRT.dispose();
     this.quad.dispose();
   }
 }
@@ -375,7 +459,7 @@ export class LightShaftPass extends Pass {
   private readonly quad: FullScreenQuad;
   private readonly material: THREE.ShaderMaterial;
   private readonly v = new THREE.Vector3();
-  strength = 0.9;
+  strength = 0.6;
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {
     super();
