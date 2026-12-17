@@ -171,8 +171,8 @@ export function createWorld(seed = 1337): World {
 
   // --- Landmarks ---
   const spire = createLanternSpire();
-  spire.scale.setScalar(0.32);
-  spire.position.set(TEMPLE.x + 46, TEMPLE.h + 0.5, TEMPLE.z + 40);
+  spire.scale.setScalar(0.21);
+  spire.position.set(TEMPLE.x + 54, TEMPLE.h + 0.5, TEMPLE.z + 42);
   group.add(spire);
 
   const arch = createHaloArch(260);
@@ -200,7 +200,7 @@ export function createWorld(seed = 1337): World {
   const floating = createCrystals(floatingCrystalPts, 79, 0.6);
   group.add(floating);
 
-  // --- Trees ---
+  // --- Trees (multi-tiered conifers & xianxia pines) ---
   const treePts: { p: THREE.Vector3; kind: number; s: number }[] = [];
   for (const isl of islands) {
     if (isl === crystal) continue;
@@ -212,41 +212,67 @@ export function createWorld(seed = 1337): World {
       treePts.push({ p, kind: rand() < 0.55 ? 0 : 1, s: 0.7 + rand() * 0.9 });
     }
   }
-  const conifer = new THREE.ConeGeometry(7, 26, 6).translate(0, 18, 0);
-  const round = new THREE.IcosahedronGeometry(11, 0).translate(0, 18, 0);
-  const trunk = new THREE.CylinderGeometry(1.6, 2.2, 10, 5).translate(0, 5, 0);
-  const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5b4636', roughness: 1, flatShading: true });
+  const conifer = new THREE.ConeGeometry(6.5, 22, 7).translate(0, 15, 0);
+  const pinePad = new THREE.CylinderGeometry(7.2, 9.2, 3.2, 7).scale(1.15, 1, 0.92).translate(0, 14, 0);
+  const trunk = new THREE.CylinderGeometry(1.4, 2.2, 11, 6).translate(0, 5.5, 0);
+  const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.88, flatShading: true });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#584132', roughness: 1, flatShading: true });
   const cones = treePts.filter((t) => t.kind === 0);
   const rounds = treePts.filter((t) => t.kind === 1);
-  const coneMesh = new THREE.InstancedMesh(conifer, leafMat, cones.length);
-  const roundMesh = new THREE.InstancedMesh(round, leafMat, rounds.length);
+  const coneMesh = new THREE.InstancedMesh(conifer, leafMat, cones.length * 2);
+  const roundMesh = new THREE.InstancedMesh(pinePad, leafMat, rounds.length * 3);
   const trunkMesh = new THREE.InstancedMesh(trunk, trunkMat, treePts.length);
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const c = new THREE.Color();
   const sc = new THREE.Vector3();
-  const fill = (mesh: THREE.InstancedMesh, list: typeof treePts, hueA: string, hueB: string) => {
-    list.forEach((t, i) => {
+  cones.forEach((t, i) => {
+    const yaw = rand() * Math.PI * 2;
+    const hScale = t.s * (0.85 + rand() * 0.45);
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    m.compose(t.p, q, sc.set(t.s, hScale, t.s));
+    coneMesh.setMatrixAt(i * 2, m);
+    m.compose(t.p.clone().add(new THREE.Vector3(0, 8 * hScale, 0)), q, sc.set(t.s * 0.72, hScale * 0.85, t.s * 0.72));
+    coneMesh.setMatrixAt(i * 2 + 1, m);
+    c.set('#2c5536').lerp(new THREE.Color('#4c783c'), rand());
+    coneMesh.setColorAt(i * 2, c);
+    coneMesh.setColorAt(i * 2 + 1, c);
+  });
+  rounds.forEach((t, i) => {
+    const baseHue = rand();
+    for (let k = 0; k < 3; k++) {
+      const a = rand() * Math.PI * 2;
+      const off = k === 2 ? 0 : 2.8 * t.s;
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI * 2);
-      sc.set(t.s, t.s * (0.85 + rand() * 0.5), t.s);
-      m.compose(t.p, q, sc);
-      mesh.setMatrixAt(i, m);
-      c.set(hueA).lerp(new THREE.Color(hueB), rand());
-      mesh.setColorAt(i, c);
-    });
+      const ps = t.s * (1.08 - k * 0.22);
+      m.compose(t.p.clone().add(new THREE.Vector3(Math.cos(a) * off, k * 3.4 * t.s, Math.sin(a) * off)), q, sc.set(ps, t.s, ps));
+      roundMesh.setMatrixAt(i * 3 + k, m);
+      c.set('#4c7b3b').lerp(new THREE.Color('#979b42'), baseHue * 0.7 + rand() * 0.3);
+      roundMesh.setColorAt(i * 3 + k, c);
+    }
+  });
+  for (const mesh of [coneMesh, roundMesh]) {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
-  };
-  fill(coneMesh, cones, '#2f5a3a', '#4e7a3e');
-  fill(roundMesh, rounds, '#6f9a45', '#b5a24a');
+  }
   treePts.forEach((t, i) => {
     m.compose(t.p, q.identity(), sc.set(t.s, t.s, t.s));
     trunkMesh.setMatrixAt(i, m);
   });
   trunkMesh.castShadow = true;
   group.add(trunkMesh);
+
+  // --- West temple lookout island & bridge (added after random placement so seed layout stays identical) ---
+  const westPos = placeNear(-360, -510, 92);
+  const westSanctuary = addIsland({ x: westPos.x, y: 535, z: westPos.z, radius: 92, depth: 170, seed: 64, hills: 0.45 });
+  {
+    const dir = new THREE.Vector3(westSanctuary.x - TEMPLE.x, 0, westSanctuary.z - TEMPLE.z).normalize();
+    const edge = templePeak.peaks[0].radiusAt(TEMPLE.h - 2) * 0.95;
+    const templeWestEnd = templeTop.clone().addScaledVector(dir, edge);
+    group.add(createBridge(templeWestEnd, rimPoint(westSanctuary, templeWestEnd), 11));
+  }
+  group.add(createPines(scatterOnIsland(westSanctuary, 7, 0.72, 640), 641));
 
   // --- Waterfalls pouring into the cloud sea ---
   const addFalls = (isl: Island, angles: number[], width: number) => {
@@ -261,6 +287,8 @@ export function createWorld(seed = 1337): World {
     }
   };
   group.add(createWaterfall(new THREE.Vector3(TEMPLE.x - 70, TEMPLE.h - 14, TEMPLE.z + 10), new THREE.Vector3(-1, 0, 0.2).normalize(), 22, -60));
+  group.add(createWaterfall(new THREE.Vector3(TEMPLE.x + 56, TEMPLE.h - 16, TEMPLE.z + 44), new THREE.Vector3(0.65, 0, 0.75).normalize(), 26, -60));
+  addFalls(westSanctuary, [2.5], 18);
   addFalls(cascadeA, [0.2, 1.3], 60);
   addFalls(cascadeB, [2.0], 34);
   addFalls(cascadeC, [0.9], 24);

@@ -1,35 +1,42 @@
 import * as THREE from 'three';
 
 let stoneMat: THREE.MeshStandardMaterial | null = null;
+let trimMat: THREE.MeshStandardMaterial | null = null;
 let woodMat: THREE.MeshStandardMaterial | null = null;
 let lampMat: THREE.MeshStandardMaterial | null = null;
+let goldMat: THREE.MeshStandardMaterial | null = null;
 
 /**
- * A gently arched stone footbridge from a to b (deck surface points), with a thick
- * arch under each end, posts, timber rails and a few warm lanterns.
+ * An arched Chinese stone footbridge from a to b (deck surface points), with curved
+ * soffit ribs, carved marble posts with lotus caps, lacquered rails, and warm lanterns.
  */
 export function createBridge(a: THREE.Vector3, b: THREE.Vector3, width = 13): THREE.Group {
-  stoneMat ??= new THREE.MeshStandardMaterial({ color: '#b9a78d', roughness: 0.92, flatShading: true });
-  woodMat ??= new THREE.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.8 });
-  lampMat ??= new THREE.MeshStandardMaterial({ color: '#ffd38a', emissive: '#ffb45a', emissiveIntensity: 2.2 });
+  stoneMat ??= new THREE.MeshStandardMaterial({ color: '#cfc4b0', roughness: 0.86 });
+  trimMat ??= new THREE.MeshStandardMaterial({ color: '#8c8374', roughness: 0.9 });
+  woodMat ??= new THREE.MeshStandardMaterial({ color: '#8a2f24', roughness: 0.65 });
+  lampMat ??= new THREE.MeshStandardMaterial({ color: '#ffd38a', emissive: '#ffaa44', emissiveIntensity: 2.6 });
+  goldMat ??= new THREE.MeshStandardMaterial({ color: '#d8a648', roughness: 0.3, metalness: 0.9 });
 
   const g = new THREE.Group();
-  const k = width / 9; // heights scale with the width
+  const k = width / 9;
   const flat = new THREE.Vector3(b.x - a.x, 0, b.z - a.z);
   const span = flat.length();
-  const n = Math.max(8, Math.round(span / 6));
-  const arch = Math.min(16, span * 0.05);
+  const n = Math.max(10, Math.round(span / 5.5));
+  const arch = Math.min(20, span * 0.065);
   const at = (t: number) =>
     new THREE.Vector3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + arch * Math.sin(Math.PI * t), a.z + (b.z - a.z) * t);
   const side = new THREE.Vector3(-flat.z, 0, flat.x).normalize();
   const up = new THREE.Vector3(0, 1, 0);
 
-  const deck = new THREE.InstancedMesh(new THREE.BoxGeometry(width, 1.4 * k, 1), stoneMat, n);
-  const under = new THREE.InstancedMesh(new THREE.BoxGeometry(width * 0.72, 1, 1), stoneMat, n);
-  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(0.45 * k, 0.45 * k, 1), woodMat, n * 2);
+  const deck = new THREE.InstancedMesh(new THREE.BoxGeometry(width, 1.3 * k, 1), stoneMat, n);
+  const edgeCurb = new THREE.InstancedMesh(new THREE.BoxGeometry(width + 0.9 * k, 0.55 * k, 1), trimMat, n);
+  const under = new THREE.InstancedMesh(new THREE.BoxGeometry(width * 0.74, 1, 1), trimMat, n);
+  const rails = new THREE.InstancedMesh(new THREE.BoxGeometry(0.46 * k, 0.46 * k, 1), woodMat, n * 4);
   const postCount = Math.floor(n / 2) + 1;
-  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9 * k, 3.4 * k, 0.9 * k), stoneMat, postCount * 2);
-  const lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.8 * k, 1.0 * k, 0.8 * k), lampMat, postCount * 2);
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.82 * k, 3.3 * k, 0.82 * k), stoneMat, postCount * 2);
+  const postCaps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.52 * k, 8, 6), stoneMat, postCount * 2);
+  const lamps = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.55 * k, 0.42 * k, 1.15 * k, 8), lampMat, postCount * 2);
+  const lampCaps = new THREE.InstancedMesh(new THREE.ConeGeometry(0.75 * k, 0.55 * k, 8), goldMat, postCount * 2);
 
   const m = new THREE.Matrix4();
   const rot = new THREE.Matrix4();
@@ -45,30 +52,37 @@ export function createBridge(a: THREE.Vector3, b: THREE.Vector3, width = 13): TH
     const mid = p0.clone().lerp(p1, 0.5);
     rot.lookAt(p1, p0, up);
     q.setFromRotationMatrix(rot);
-    const segLen = p0.distanceTo(p1) * 1.03;
-    deck.setMatrixAt(i, m.compose(p.copy(mid).addScaledVector(up, -0.7 * k), q, s.set(1, 1, segLen)));
-    // The arch under the deck is deep at the ends and thin in the middle.
+    const segLen = p0.distanceTo(p1) * 1.04;
+    deck.setMatrixAt(i, m.compose(p.copy(mid).addScaledVector(up, -0.65 * k), q, s.set(1, 1, segLen)));
+    edgeCurb.setMatrixAt(i, m.compose(p.copy(mid).addScaledVector(up, -0.25 * k), q, s.set(1, 1, segLen)));
     const tm = (t0 + t1) / 2;
-    const depth = (1.2 + 11 * Math.pow(1 - Math.sin(Math.PI * tm), 2)) * k;
-    under.setMatrixAt(i, m.compose(p.copy(mid).addScaledVector(up, -1.4 * k - depth / 2), q, s.set(1, depth, segLen)));
+    const depth = (1.1 + 12.5 * Math.pow(1 - Math.sin(Math.PI * tm), 2.1)) * k;
+    under.setMatrixAt(i, m.compose(p.copy(mid).addScaledVector(up, -1.3 * k - depth / 2), q, s.set(1, depth, segLen)));
     for (const sd of [-1, 1]) {
-      const rp = p.copy(mid).addScaledVector(side, sd * (width / 2 - 0.45 * k)).addScaledVector(up, 2.6 * k);
-      rails.setMatrixAt(i * 2 + (sd > 0 ? 1 : 0), m.compose(rp, q, s.set(1, 1, segLen)));
+      const idx = i * 4 + (sd > 0 ? 2 : 0);
+      const rpTop = p.copy(mid).addScaledVector(side, sd * (width / 2 - 0.42 * k)).addScaledVector(up, 2.65 * k);
+      rails.setMatrixAt(idx, m.compose(rpTop, q, s.set(1, 1, segLen)));
+      const rpMid = p.copy(mid).addScaledVector(side, sd * (width / 2 - 0.42 * k)).addScaledVector(up, 1.35 * k);
+      rails.setMatrixAt(idx + 1, m.compose(rpMid, q, s.set(1, 0.7, segLen)));
     }
   }
   for (let j = 0; j < postCount; j++) {
     const t = Math.min(1, (j * 2) / n);
     const base = at(t);
     for (const sd of [-1, 1]) {
-      const pp = base.clone().addScaledVector(side, sd * (width / 2 - 0.45 * k)).addScaledVector(up, 1.7 * k);
-      posts.setMatrixAt(j * 2 + (sd > 0 ? 1 : 0), m.compose(pp, q.identity(), s.set(1, 1, 1)));
+      const idx = j * 2 + (sd > 0 ? 1 : 0);
+      const pp = base.clone().addScaledVector(side, sd * (width / 2 - 0.42 * k)).addScaledVector(up, 1.65 * k);
+      posts.setMatrixAt(idx, m.compose(pp, q.identity(), s.set(1, 1, 1)));
+      postCaps.setMatrixAt(idx, m.compose(pp.clone().addScaledVector(up, 1.85 * k), q.identity(), s.set(1, 1, 1)));
       if (j % 3 === 0) {
-        lamps.setMatrixAt(lampN++, m.compose(pp.addScaledVector(up, 2.2 * k), q.identity(), s.set(1, 1, 1)));
+        lamps.setMatrixAt(lampN, m.compose(pp.clone().addScaledVector(up, 2.55 * k), q.identity(), s.set(1, 1, 1)));
+        lampCaps.setMatrixAt(lampN, m.compose(pp.clone().addScaledVector(up, 3.3 * k), q.identity(), s.set(1, 1, 1)));
+        lampN++;
       }
     }
   }
-  lamps.count = lampN;
-  for (const mesh of [deck, under, rails, posts, lamps]) {
+  lamps.count = lampCaps.count = lampN;
+  for (const mesh of [deck, edgeCurb, under, rails, posts, postCaps, lamps, lampCaps]) {
     mesh.castShadow = mesh !== lamps;
     mesh.receiveShadow = true;
     mesh.instanceMatrix.needsUpdate = true;

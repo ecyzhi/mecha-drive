@@ -19,22 +19,75 @@ export interface Island extends IslandSpec {
   rimRadius(angle: number): number;
 }
 
-const GRASS_A = new THREE.Color('#5f8f45');
-const GRASS_B = new THREE.Color('#8fb35a');
-const MOSS = new THREE.Color('#6d7d4a');
-const ROCK_TOP = new THREE.Color('#b59a7a');
-const ROCK_MID = new THREE.Color('#8a7566');
-const ROCK_LOW = new THREE.Color('#4c4656');
+const GRASS_A = new THREE.Color('#4b7c3c');
+const GRASS_B = new THREE.Color('#8bb050');
+const MOSS = new THREE.Color('#6a7b46');
+const ROCK_TOP = new THREE.Color('#b69b7b');
+const ROCK_MID = new THREE.Color('#867162');
+const ROCK_LOW = new THREE.Color('#464152');
 
 let rockMaterial: THREE.MeshStandardMaterial | null = null;
 export function getRockMaterial(): THREE.MeshStandardMaterial {
   if (!rockMaterial) {
     rockMaterial = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.95,
+      roughness: 0.9,
       metalness: 0.0,
-      flatShading: true,
     });
+    rockMaterial.onBeforeCompile = (sh) => {
+      sh.uniforms.uGrassA = { value: GRASS_A.clone() };
+      sh.uniforms.uGrassB = { value: GRASS_B.clone() };
+      sh.uniforms.uRockTop = { value: ROCK_TOP.clone() };
+      sh.uniforms.uRockLow = { value: ROCK_LOW.clone() };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNorm;')
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNorm = normalize(mat3(modelMatrix) * objectNormal);',
+        );
+      sh.fragmentShader = sh.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+varying vec3 vWPos;
+varying vec3 vWNorm;
+uniform vec3 uGrassA;
+uniform vec3 uGrassB;
+uniform vec3 uRockTop;
+uniform vec3 uRockLow;
+float iHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float iNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(iHash(i), iHash(i + vec2(1, 0)), u.x), mix(iHash(i + vec2(0, 1)), iHash(i + vec2(1, 1)), u.x), u.y);
+}
+float iFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * iNoise(p); p = p * 2.05 + 9.2; a *= 0.5; } return s; }`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+  vec3 wn = normalize(vWNorm);
+  float topMask = smoothstep(0.32, 0.7, wn.y);
+  // Grassy top: rich multi-scale meadow noise & subtle cliff-edge moss.
+  float grassVar = iFbm(vWPos.xz * 0.025);
+  float grassDetail = iNoise(vWPos.xz * 0.35);
+  vec3 grassCol = mix(uGrassA, uGrassB, clamp(grassVar * 1.15, 0.0, 1.0)) * (0.88 + 0.24 * grassDetail);
+  grassCol = mix(grassCol, diffuseColor.rgb, 0.25);
+
+  // Rocky underside: horizontal geological strata + vertical weathering fissures.
+  float gu = abs(wn.x) > abs(wn.z) ? vWPos.z : vWPos.x;
+  float strata = sin(vWPos.y * 0.16 + iFbm(vec2(gu * 0.02, vWPos.y * 0.015)) * 5.0) * 0.5 + 0.5;
+  float fissure = iFbm(vec2(gu * 0.055, vWPos.y * 0.008));
+  float grain = iNoise(vec2(gu * 0.75, vWPos.y * 0.75)) * 0.6 + iNoise(vec2(gu * 2.6, vWPos.y * 2.6)) * 0.4;
+  vec3 rockCol = diffuseColor.rgb;
+  rockCol = mix(rockCol * 0.78, rockCol * 1.14, strata * 0.65 + fissure * 0.35);
+  rockCol *= 0.85 + 0.26 * grain;
+  // Moss clinging to upper rocky ledges.
+  float ledgeMoss = smoothstep(0.05, 0.42, wn.y) * smoothstep(0.45, 0.65, grassVar);
+  rockCol = mix(rockCol, uGrassA * 0.85, ledgeMoss * 0.65);
+
+  diffuseColor.rgb = mix(rockCol, grassCol, topMask);`,
+        );
+    };
   }
   return rockMaterial;
 }
@@ -42,9 +95,9 @@ export function getRockMaterial(): THREE.MeshStandardMaterial {
 export function buildIsland(spec: IslandSpec): Island {
   const { radius, depth, seed } = spec;
   const hills = spec.hills ?? 1;
-  const segs = Math.max(28, Math.round(radius / 9));
-  const rings = Math.max(8, Math.round(radius / 30));
-  const bottomRings = 12;
+  const segs = Math.max(40, Math.round(radius / 5.5));
+  const rings = Math.max(10, Math.round(radius / 22));
+  const bottomRings = 16;
 
   const edgeNoise = (a: number) =>
     1 + 0.28 * (fbm2(Math.cos(a) * 1.6 + seed * 3.1, Math.sin(a) * 1.6 + seed, 3, seed) - 0.5) * 2;
@@ -89,28 +142,28 @@ export function buildIsland(spec: IslandSpec): Island {
     }
   }
 
-  // --- Rocky underside: from the rim down to a craggy tip ---
+  // --- Rocky underside: tiered stratified cliff crags tapering to a spire tip ---
   const bottomStart = positions.length / 3;
   for (let k = 0; k <= bottomRings; k++) {
     const s = k / bottomRings;
     for (let j = 0; j < segs; j++) {
       const a = (j / segs) * Math.PI * 2;
-      const jag = 0.75 + 0.5 * noise2(a * 3 + seed, s * 5, seed + 9);
-      const shrink = Math.pow(1 - s, 0.85) * (k === 0 ? 1 : 0.97 * jag + 0.03);
+      const jag = 0.72 + 0.54 * noise2(a * 3.4 + seed, s * 5.2, seed + 9);
+      const shelf = 1 + 0.09 * Math.sin(s * Math.PI * 7 + seed);
+      const shrink = Math.pow(1 - s, 0.82) * (k === 0 ? 1 : (0.96 * jag + 0.04) * shelf);
       const R = rimRadius(a) * Math.max(shrink, 0.02);
       const lx = Math.cos(a) * R + Math.sin(s * 3 + seed) * radius * 0.06 * s;
       const lz = Math.sin(a) * R;
       const rimY = localHeight(Math.cos(a) * rimRadius(a), Math.sin(a) * rimRadius(a), 1);
-      const ly = rimY - radius * 0.06 * Math.min(1, k) - depth * Math.pow(s, 1.25) * (0.75 + 0.5 * jag);
+      const ly = rimY - radius * 0.05 * Math.min(1, k) - depth * Math.pow(s, 1.2) * (0.74 + 0.48 * jag);
       positions.push(lx, ly, lz);
       const strata = 0.5 + 0.5 * Math.sin(ly * 0.09 + noise2(a * 4, ly * 0.01, seed) * 3);
       col.copy(ROCK_TOP).lerp(ROCK_MID, smoothstep(0, 0.45, s)).lerp(ROCK_LOW, smoothstep(0.35, 1, s));
-      col.multiplyScalar(0.85 + strata * 0.2);
+      col.multiplyScalar(0.84 + strata * 0.22);
       if (k === 0) col.lerp(MOSS, 0.6);
       colors.push(col.r, col.g, col.b);
     }
   }
-  // stitch the top rim to the first underside ring, then the underside rings
   const topRim = rings * segs;
   for (let j = 0; j < segs; j++) {
     const a = topRim + j;

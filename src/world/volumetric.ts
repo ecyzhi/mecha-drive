@@ -122,11 +122,11 @@ varying vec2 vUv;
 
 // Two layers: a cloud sea whose rolling top rises into mounds, and sparse towering
 // cumulus high above the islands.
-const float SEA_BOT = -140.0;
-const float SEA_TOP = 340.0;
+const float SEA_BOT = -150.0;
+const float SEA_TOP = 320.0;
 const float CU_BOT = 1100.0;
-const float CU_TOP = 2200.0;
-const float MAX_DIST = 15000.0;
+const float CU_TOP = 2250.0;
+const float MAX_DIST = 22000.0;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -147,16 +147,16 @@ float density(vec3 p, bool cheap) {
   vec3 wind = vec3(uTime * 6.0, 0.0, uTime * 2.5);
   float h, layer, coverage, scale, dens;
   if (p.y < (SEA_TOP + CU_BOT) * 0.5) {
-    float w = weather(p.xz / 4200.0);
-    // The sea's top rolls between ~110 m and ~340 m.
-    float top = 110.0 + 230.0 * smoothstep(0.45, 0.95, w);
+    float w = weather(p.xz / 5200.0);
+    // The sea's top rolls smoothly into luminous billows between ~130 m and ~320 m.
+    float top = 130.0 + 190.0 * smoothstep(0.32, 0.92, w);
     h = (p.y - SEA_BOT) / (top - SEA_BOT);
     if (h >= 1.0) return 0.0;
     h = max(h, 0.0);
-    layer = smoothstep(1.0, 0.35, h);
-    coverage = 0.66 + 0.24 * w;
-    scale = 1500.0;
-    dens = 0.03;
+    layer = smoothstep(1.0, 0.28, h);
+    coverage = 0.72 + 0.22 * w;
+    scale = 1700.0;
+    dens = 0.021;
   } else {
     h = (p.y - CU_BOT) / (CU_TOP - CU_BOT);
     if (h <= 0.0 || h >= 1.0) return 0.0;
@@ -223,13 +223,13 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
         od += density(lp, true) * ls;
         ls *= 1.8;
       }
-      // Beer with a cheap multiple-scattering term, plus the powder darkening on edges.
-      float beer = max(exp(-od), exp(-od * 0.25) * 0.35);
-      float powder = 1.0 - exp(-d * 60.0);
+      // Beer with brighter multi-scattering floor so billows never turn muddy, plus powder rim.
+      float beer = max(exp(-od * 0.85), exp(-od * 0.16) * 0.54);
+      float powder = 1.0 - exp(-d * 65.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
-      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 330.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
-      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.3) * (0.28 + 0.8 * hl);
-      vec3 sun = uSunColor * uCloudLit * 3.8 * beer * phase * mix(0.55, 1.0, powder);
+      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 310.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
+      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.48), 0.38) * (0.46 + 0.72 * hl);
+      vec3 sun = uSunColor * uCloudLit * 3.9 * beer * phase * mix(0.62, 1.0, powder);
       vec3 col = ambient + sun;
       float st = exp(-d * stepLen);
       // Energy-conserving integration (Hillaire).
@@ -271,8 +271,8 @@ void main() {
     float sunAmt = pow(max(dot(rd, uSunDir), 0.0), 8.0);
     vec3 fogCol = mix(uFogColor, uSunColor, sunAmt * 0.55);
     light = mix(light, fogCol * (1.0 - trans), f);
-    // Fade the far edge of the marched region so it blends into the scene behind.
-    float edge = smoothstep(MAX_DIST * 0.75, MAX_DIST, firstHit);
+    // Fade only high-altitude far clouds; below the horizon keep fogged cloud coverage seamless.
+    float edge = smoothstep(MAX_DIST * 0.78, MAX_DIST, firstHit) * smoothstep(-0.02, 0.08, rd.y);
     light *= 1.0 - edge;
     trans = mix(trans, 1.0, edge);
   }
@@ -308,17 +308,17 @@ void main() {
   float d0raw = texture2D(tDepth, vUv).x;
   float d0 = linearDepth(d0raw);
   vec2 p = vUv * uLowSize - 0.5;
-  vec2 base = floor(p);
-  vec2 f = p - base;
+  vec2 base = floor(p + 0.5);
   vec4 acc = vec4(0.0);
   float wsum = 0.0;
-  for (int j = 0; j < 2; j++) {
-    for (int i = 0; i < 2; i++) {
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
       vec2 cell = clamp(base + vec2(i, j), vec2(0.0), uLowSize - 1.0);
       vec2 cuv = (cell + 0.5) / uLowSize;
       float dk = linearDepth(texture2D(tDepth, cuv).x);
-      float bw = (i == 0 ? 1.0 - f.x : f.x) * (j == 0 ? 1.0 - f.y : f.y);
-      float w = bw / (1e-3 + abs(dk - d0) / max(d0, 1.0) * 40.0) + 1e-5;
+      float spatial = (i == 0 && j == 0) ? 1.0 : (abs(i) + abs(j) == 1 ? 0.65 : 0.42);
+      float depthW = exp(-abs(dk - d0) / max(d0, 1.0) * 55.0);
+      float w = spatial * depthW + 1e-5;
       acc += texture2D(tCloud, cuv) * w;
       wsum += w;
     }
@@ -445,7 +445,7 @@ void main() {
   for (int i = 0; i < 40; i++) {
     uv += delta;
     vec2 o = (uv - uSunUv) * vec2(uAspect, 1.0);
-    float near = smoothstep(0.16, 0.0, length(o));
+    float near = smoothstep(0.26, 0.0, length(o));
     illum += texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).a * near * decay;
     decay *= 0.97;
   }
@@ -459,7 +459,7 @@ export class LightShaftPass extends Pass {
   private readonly quad: FullScreenQuad;
   private readonly material: THREE.ShaderMaterial;
   private readonly v = new THREE.Vector3();
-  strength = 0.6;
+  strength = 0.78;
 
   constructor(private readonly camera: THREE.PerspectiveCamera) {
     super();
