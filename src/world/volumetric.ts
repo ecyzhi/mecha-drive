@@ -225,12 +225,14 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
         ls *= 1.8;
       }
       // Beer with a cheap multiple-scattering term, plus the powder darkening on edges.
-      float beer = max(exp(-od), exp(-od * 0.25) * 0.22);
+      // The scattered part picks up a cool sky tint, so shaded billows read blue-grey, not khaki.
+      float direct = exp(-od);
+      float ms = exp(-od * 0.25) * 0.2;
       float powder = 1.0 - exp(-d * 60.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
       float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 500.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
-      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.25) * (0.12 + 0.72 * hl * hl);
-      vec3 sun = uSunColor * uCloudLit * 4.6 * beer * phase * mix(0.55, 1.0, powder);
+      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.45) * (0.26 + 0.7 * hl * hl);
+      vec3 sun = uCloudLit * 4.6 * phase * mix(0.55, 1.0, powder) * (uSunColor * direct + mix(uSunColor, vec3(0.78, 0.86, 1.0), 0.6) * ms);
       vec3 col = ambient + sun;
       float st = exp(-d * stepLen);
       // Energy-conserving integration (Hillaire).
@@ -306,6 +308,8 @@ void main() {
   vec4 scene = texture2D(tDiffuse, vUv);
   // One bad pixel would otherwise smear across the whole frame through bloom.
   if (any(isnan(scene.rgb)) || any(isinf(scene.rgb))) scene.rgb = vec3(0.0);
+  // Clamp specular hot spots (clearcoat glints of the sun) so bloom can't turn them into a glare.
+  scene.rgb = min(scene.rgb, vec3(4.0));
   float d0raw = texture2D(tDepth, vUv).x;
   float d0 = linearDepth(d0raw);
   vec2 p = vUv * uLowSize - 0.5;

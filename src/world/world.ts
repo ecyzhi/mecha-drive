@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/noise';
 import { buildIsland, scatterOnIsland, type Island, type IslandSpec } from './island';
 import { createWaterfall } from './waterfall';
-import { createCrystals, createHaloArch, createLanternSpire, createRuins } from './landmarks';
+import { createCrystals, createHaloArch, createRuins } from './landmarks';
 import { createClouds, type CloudSystem } from './clouds';
 import { createBridge } from './bridge';
 import { createDistantRanges, type Peak } from './mountains';
@@ -157,10 +157,16 @@ export function createWorld(seed = 1337): World {
     }
   }
 
-  const temple = createTemple();
-  temple.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
-  temple.rotation.y = Math.PI; // faces the start (south)
-  group.add(temple);
+  // The temple sits on the summit's south rim, its front wall dropping down the cliff.
+  const templeFront = templePillar.rimRadius(Math.PI / 2) * 1.1;
+  const templeScale = 1.3;
+  const temple = createTemple(templeFront / templeScale);
+  temple.group.scale.setScalar(templeScale);
+  temple.group.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
+  temple.group.rotation.y = Math.PI; // faces the start (south)
+  group.add(temple.group);
+  // Temple-local (x, z) maps to world (-x, -z) around the summit centre.
+  const templeTrees = temple.trees.map((t) => new THREE.Vector3(TEMPLE.x - t.x * templeScale, TEMPLE.h + t.y * templeScale, TEMPLE.z - t.z * templeScale));
 
   // --- Stone footbridges from the temple across the bridged summits ---
   const asIsland = (p: Pillar): Island => ({
@@ -217,11 +223,6 @@ export function createWorld(seed = 1337): World {
   }
 
   // --- Landmarks ---
-  const spire = createLanternSpire();
-  spire.scale.setScalar(0.32);
-  spire.position.set(TEMPLE.x + 46, TEMPLE.h + 0.5, TEMPLE.z + 40);
-  group.add(spire);
-
   const arch = createHaloArch(260);
   const archPos = new THREE.Vector3(-2400, 560, -2600);
   arch.position.copy(archPos);
@@ -255,7 +256,7 @@ export function createWorld(seed = 1337): World {
   const templeClear = (x: number, z: number) => {
     const dx = x - TEMPLE.x;
     const dz = z - TEMPLE.z;
-    return Math.hypot(dx, dz) < 140 || (dz > 0 && Math.abs(dx) < 70);
+    return Math.abs(dx) < 88 * templeScale && dz > (-temple.depth - 8) * templeScale;
   };
   for (const p of pillars) {
     addSpots(scatterOnPillar(p, 10, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
@@ -266,6 +267,7 @@ export function createWorld(seed = 1337): World {
     const pts = scatterOnIsland(isl, Math.round((isl.radius * isl.radius) / 140), 0.92, isl.seed * 13);
     addSpots(isl === shrine ? pts.filter((pt) => Math.hypot(pt.x - isl.x, pt.z - isl.z) > 150) : pts);
   }
+  for (const p of templeTrees) spots.push({ p, s: 0.8 + rand() * 0.3, conifer: false });
   const forest = createForest(spots, 909);
   group.add(forest.group);
 
@@ -323,7 +325,7 @@ export function createWorld(seed = 1337): World {
   group.add(clouds.group);
 
   const landmarks: Landmark[] = [
-    { id: 'spire', name: 'Cloud Temple', position: new THREE.Vector3(TEMPLE.x, TEMPLE.h + 60, TEMPLE.z) },
+    { id: 'spire', name: 'Cloud Temple', position: new THREE.Vector3(TEMPLE.x, TEMPLE.h + 60, TEMPLE.z + templeFront - 90) },
     { id: 'arch', name: 'Halo Arch', position: archPos.clone() },
     { id: 'crystal', name: 'Crystal Shelf', position: new THREE.Vector3(crystal.x, crystal.y + 80, crystal.z) },
     { id: 'cascade', name: 'Cascade Steps', position: new THREE.Vector3(cascadeB.x, cascadeB.y + 60, cascadeB.z) },

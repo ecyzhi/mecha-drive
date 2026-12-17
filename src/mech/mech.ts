@@ -13,7 +13,7 @@ export interface Paint {
 }
 
 export const PAINTS: Paint[] = [
-  { id: 'seraph', name: 'Seraph', primary: '#e8ebf0', secondary: '#22315c', trim: '#cfa14e', glow: '#5fe8ff', trail: '#7fd6ff' },
+  { id: 'seraph', name: 'Seraph', primary: '#eeeae2', secondary: '#1a2350', trim: '#cfa14e', glow: '#5fe8ff', trail: '#7fd6ff' },
   { id: 'ronin', name: 'Verdant Ronin', primary: '#e8ebe7', secondary: '#3f6b84', trim: '#e2782c', glow: '#62ff8f', trail: '#7dffa8' },
   { id: 'ivory', name: 'Ivory Lancer', primary: '#efe9dd', secondary: '#9e2229', trim: '#d6a54e', glow: '#4fd8ff', trail: '#ff5a48' },
   { id: 'midnight', name: 'Midnight Gold', primary: '#2a3144', secondary: '#151a26', trim: '#e2b45a', glow: '#ffae4a', trail: '#ffc46a' },
@@ -50,26 +50,6 @@ interface ShellOpts {
   /** Squash the back half (z > 0) by this factor. */
   flatBack?: number;
   seg?: number;
-}
-
-/** Soft radial falloff for the wing energy fields. */
-function fieldTexture() {
-  const n = 64;
-  const data = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const u = (x / (n - 1)) * 2 - 1;
-      const v = (y / (n - 1)) * 2 - 1;
-      const d = Math.min(1, Math.hypot(u, v * 1.1));
-      const a = Math.pow(1 - d, 1.6) * 255;
-      const i = (y * n + x) * 4;
-      data[i] = data[i + 1] = data[i + 2] = 255;
-      data[i + 3] = a;
-    }
-  }
-  const t = new THREE.DataTexture(data, n, n);
-  t.needsUpdate = true;
-  return t;
 }
 
 interface PlateShape {
@@ -161,15 +141,15 @@ export class Mech {
 
   constructor() {
     const primary = new THREE.MeshPhysicalMaterial({
-      color: '#e8ebf0',
-      roughness: 0.3,
+      color: '#eeeae2',
+      roughness: 0.42,
       metalness: 0.1,
-      clearcoat: 1,
-      clearcoatRoughness: 0.1,
+      clearcoat: 0.3,
+      clearcoatRoughness: 0.35,
       iridescence: 0.2,
       iridescenceIOR: 1.3,
     });
-    const secondary = new THREE.MeshPhysicalMaterial({ color: '#22315c', roughness: 0.34, metalness: 0.4, clearcoat: 1, clearcoatRoughness: 0.14 });
+    const secondary = new THREE.MeshPhysicalMaterial({ color: '#1a2350', roughness: 0.4, metalness: 0.35, clearcoat: 0.3, clearcoatRoughness: 0.35 });
     addPanelDetail(primary, 1.6, 0.4);
     addPanelDetail(secondary, 1.3, 0.35);
     this.m = {
@@ -181,9 +161,9 @@ export class Mech {
       flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
       field: new THREE.MeshBasicMaterial({
         color: '#5fe8ff',
-        alphaMap: fieldTexture(),
+        vertexColors: true,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.8,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
@@ -359,6 +339,39 @@ export class Mech {
     t.position.z = d * 0.12;
     g.add(t);
     return g;
+  }
+
+  /** A tapered sheet of light along +x, hanging below the spine (−y), brightest at its edge. */
+  private energyBlade(L: number, root: number, tip: number) {
+    const N = 14;
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const rows = [0, 0.55, 1];
+    const glowAt = [0.2, 0.42, 1.5];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const w = lerp(root, tip, Math.pow(u, 0.8));
+      const fade = 1 - Math.pow(u, 6) * 0.6;
+      // The edge curves back slightly toward the tip.
+      rows.forEach((v, j) => {
+        pos.push(u * L * (1 - v * 0.06), -0.12 - v * w, 0);
+        const c = glowAt[j] * fade;
+        col.push(c, c, c);
+      });
+      if (i < N) {
+        for (let j = 0; j < rows.length - 1; j++) {
+          const a = i * rows.length + j;
+          const b = a + rows.length;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    return new THREE.Mesh(geo, this.m.field);
   }
 
   /* ------------------------------ model ------------------------------ */
@@ -625,36 +638,31 @@ export class Mech {
     this.strip(pivot, [0.4, 0.24, 0.2], [3.2, 0.34, 0.2], 0.04);
 
     const feathers: Feather[] = [];
-    const count = 3;
+    const count = 6;
     for (let i = 0; i < count; i++) {
       const fp = new THREE.Group();
-      fp.position.set(0.6 + i * 1.05, -0.05, -0.06 - i * 0.05);
+      fp.position.set(0.45 + i * 0.5, -0.05, -0.05 - i * 0.03);
       pivot.add(fp);
-      const L = 4.2 + i * 1.0;
-      const W = 0.62 - i * 0.06;
-      // A broad, tapering blade: straight leading edge, gently curved trailing edge.
-      const blade = this.rimmed(
+      const L = 5.0 + i * 0.55;
+      // Navy spine with a gold leading edge.
+      const spine = this.rimmed(
         [
-          [0, -W * 0.7],
-          [L * 0.55, -W * 0.85],
-          [L * 0.9, -W * 0.45],
-          [L, 0],
-          [L * 0.7, W * 0.42],
-          [0, W * 0.5],
+          [0, -0.16],
+          [L * 0.85, -0.1],
+          [L, 0.02],
+          [L * 0.85, 0.12],
+          [0, 0.16],
         ],
-        0.1,
+        0.12,
         'secondary',
-        { curve: 0.05, curveAxis: 'y', pillow: 0.2 },
-        0.07,
+        { pillow: 0.25 },
+        0.05,
       );
-      fp.add(blade);
+      fp.add(spine);
       // White root cover.
-      fp.add(this.at(this.shell(L * 0.26, W * 1.3, 0.2, 'primary', { n: 0.5 }), L * 0.12, -0.02, 0.05, 0, 0, Math.PI / 2));
-      // A cyan energy line along the trailing edge, and a faint energy field around the blade.
-      this.strip(fp, [L * 0.25, -W * 0.82, 0], [L * 0.86, -W * 0.48, 0], 0.035);
-      const field = new THREE.Mesh(new THREE.PlaneGeometry(L * 0.8, W * 1.9), this.m.field);
-      field.position.set(L * 0.55, -W * 0.05, 0);
-      fp.add(field);
+      fp.add(this.at(this.shell(1.1, 0.5, 0.24, 'primary', { n: 0.5, seg: 16 }), 0.45, -0.02, 0.06, 0, 0, Math.PI / 2));
+      // Translucent energy blade trailing below the spine: dim at the spine, bright along its edge.
+      fp.add(this.energyBlade(L, 0.9, 0.15));
       if (i === count - 1) {
         const tip = new THREE.Object3D();
         tip.position.set(L, 0, 0);
@@ -663,7 +671,7 @@ export class Mech {
       }
       const t = i / (count - 1);
       // Angle below the arm: folded blades hang down the back, open ones fan out.
-      feathers.push({ pivot: fp, folded: 2.58 + t * 0.14, open: 1.75 - t * 1.0 });
+      feathers.push({ pivot: fp, folded: 2.62 + t * 0.12, open: 2.0 - t * 1.15 });
     }
     this.wings.push({ pivot, side: s, feathers });
   }
@@ -687,7 +695,7 @@ export class Mech {
     const k = (r: number) => Math.min(1, dt * r);
     const thrust = s.landed ? 0.05 : 0.25 + s.throttle * 0.75 + (s.boost ? 0.9 : 0);
     (this.m.flame as THREE.MeshBasicMaterial).opacity = 0.2 + thrust * 0.3;
-    (this.m.field as THREE.MeshBasicMaterial).opacity = s.landed ? 0.05 : 0.14 + thrust * 0.08;
+    (this.m.field as THREE.MeshBasicMaterial).opacity = s.landed ? 0.25 : 0.6 + thrust * 0.25;
     for (const f of this.flames) {
       const flicker = 0.85 + Math.sin(this.t * 60 + f.mesh.id) * 0.08 + Math.random() * 0.1;
       const len = Math.max(0.02, thrust * flicker);

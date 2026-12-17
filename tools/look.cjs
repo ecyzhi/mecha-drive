@@ -10,10 +10,12 @@ const fs = require('fs');
 
 const VIEWS = [
   // name, mech position, heading (rad, 0 = north/-Z), pitch (rad)
-  { name: 'temple-approach', pos: [0, 470, 900], yaw: 0, pitch: -0.05 },
+  { name: 'temple-approach', pos: [60, 690, 60], yaw: 0.05, pitch: -0.08 },
   { name: 'cliffs-high', pos: [900, 900, 300], yaw: -0.5, pitch: -0.25 },
   { name: 'sun-side', pos: [200, 380, -100], yaw: 0.35, pitch: 0.0 },
   { name: 'low-cloudsea', pos: [-600, 180, 600], yaw: 0.6, pitch: 0.02 },
+  { name: 'temple-close', pos: [-170, 690, -60], yaw: 0.5, pitch: -0.12, hideMech: true },
+  { name: 'temple-detail', pos: [-90, 660, -300], yaw: 0.25, pitch: -0.1, hideMech: true },
   // Mech close-ups: camera zoom factor, orbit yaw and tilt in radians.
   { name: 'mech-back', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.85, orbit: -0.2, tilt: 0.25 },
   { name: 'mech-side', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.85, orbit: 1.2, tilt: 0.1 },
@@ -89,6 +91,7 @@ const VIEWS = [
     await page.waitForTimeout(300);
     await page.keyboard.press('KeyP');
     await page.evaluate(() => (document.getElementById('photoBar').hidden = true));
+    await page.evaluate((h) => (window.__mecha.mech.root.visible = !h), !!v.hideMech);
     if (v.zoom !== undefined) {
       await page.evaluate((v) => {
         const r = window.__mecha.rig;
