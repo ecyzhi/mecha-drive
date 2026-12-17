@@ -104,7 +104,8 @@ ${KARST_NOISE_GLSL}`,
 {
   vec3 n = normalize(vKNorm);
   float u = abs(n.x) > abs(n.z) ? vKPos.z : vKPos.x;
-  vec2 sp = vec2(u, vKPos.y);
+  // Walls use (horizontal, height); flat tops use the ground plane so the grass isn't striped.
+  vec2 sp = n.y > 0.6 ? vKPos.xz : vec2(u, vKPos.y);
   float streak = kFbm(vec2(sp.x * 0.035, sp.y * 0.0035));
   float strata = kNoise(vec2(sp.x * 0.012, sp.y * 0.11));
   float grain = kNoise(sp * 0.55) * 0.55 + kNoise(sp * 2.2) * 0.45;
@@ -117,8 +118,15 @@ ${KARST_NOISE_GLSL}`,
   // Vegetation: summit, upward ledges, shrubs hanging below the rim, clumps on the faces.
   float topDist = vInfo.x;
   float up = smoothstep(0.55, 0.85, n.y);
-  float hang = smoothstep(220.0, 0.0, topDist) * smoothstep(0.32, 0.6, kFbm(sp * vec2(0.03, 0.018) + 3.0));
-  float clumps = smoothstep(0.52, 0.72, kFbm(sp * vec2(0.028, 0.02) + 9.0)) * smoothstep(-60.0, 260.0, vKPos.y);
+  // Blend the two wall projections so patches stay soft where the dominant axis flips.
+  vec2 spX = vec2(vKPos.z, vKPos.y);
+  vec2 spZ = vec2(vKPos.x, vKPos.y);
+  float bw = smoothstep(0.25, 0.75, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
+  up = smoothstep(0.5, 0.9, n.y + (kNoise(sp * 0.06) - 0.5) * 0.3);
+  float hangN = mix(kFbm(spZ * vec2(0.03, 0.018) + 3.0), kFbm(spX * vec2(0.03, 0.018) + 3.0), bw);
+  float hang = smoothstep(220.0, 0.0, topDist) * smoothstep(0.3, 0.62, hangN);
+  float clumpN = mix(kFbm(spZ * vec2(0.028, 0.02) + 9.0), kFbm(spX * vec2(0.028, 0.02) + 9.0), bw);
+  float clumps = smoothstep(0.5, 0.74, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
   float cover = clamp(max(up, max(hang, clumps * 0.85)), 0.0, 1.0);
   float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + kNoise(sp * 3.7) * 0.5;
   vec3 green = mix(uGreenDark, uGreenLit, clamp(kFbm(sp * 0.02 + 1.3) * 1.2 - 0.1 + leaf * 0.25, 0.0, 1.0));

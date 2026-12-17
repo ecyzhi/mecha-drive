@@ -142,20 +142,20 @@ export class Mech {
   constructor() {
     const primary = new THREE.MeshPhysicalMaterial({
       color: '#eeeae2',
-      roughness: 0.42,
+      roughness: 0.45,
       metalness: 0.1,
-      clearcoat: 0.3,
-      clearcoatRoughness: 0.35,
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.5,
       iridescence: 0.2,
       iridescenceIOR: 1.3,
     });
-    const secondary = new THREE.MeshPhysicalMaterial({ color: '#1a2350', roughness: 0.4, metalness: 0.35, clearcoat: 0.3, clearcoatRoughness: 0.35 });
+    const secondary = new THREE.MeshPhysicalMaterial({ color: '#1a2350', roughness: 0.45, metalness: 0.3, clearcoat: 0.12, clearcoatRoughness: 0.5 });
     addPanelDetail(primary, 1.6, 0.4);
     addPanelDetail(secondary, 1.3, 0.35);
     this.m = {
       primary,
       secondary,
-      trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.24 }),
+      trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.38 }),
       frame: new THREE.MeshStandardMaterial({ color: '#262a33', metalness: 0.8, roughness: 0.4 }),
       glow: new THREE.MeshStandardMaterial({ color: '#5fe8ff', emissive: '#5fe8ff', emissiveIntensity: 2.2 }),
       flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -335,7 +335,7 @@ export class Mech {
     const g = new THREE.Group();
     g.add(this.shell(w, h, d, mat, o));
     const r = rim * 0.5;
-    const t = this.shell(w + r * 2, h + r * 2, d * 0.3, 'trim', { ...o, seg: Math.min(o.seg ?? 28, 20) });
+    const t = this.shell(w + r * 2, h + r * 2, d * 0.15, 'trim', { ...o, seg: Math.min(o.seg ?? 28, 20) });
     t.position.z = d * 0.12;
     g.add(t);
     return g;
@@ -348,7 +348,7 @@ export class Mech {
     const col: number[] = [];
     const idx: number[] = [];
     const rows = [0, 0.55, 1];
-    const glowAt = [0.3, 0.6, 2.0];
+    const glowAt = [0.22, 0.5, 1.5];
     for (let i = 0; i <= N; i++) {
       const u = i / N;
       const w = lerp(root, tip, Math.pow(u, 0.8));
@@ -569,7 +569,7 @@ export class Mech {
     knee.add(this.at(this.shell(0.18, 0.07, 0.06, 'glow', { n: 0.5, seg: 10 }), 0, -0.12, -0.55));
     knee.add(this.at(this.shell(0.48, 2.0, 0.48, 'frame', { n: 0.6 }), 0, -1.15, 0.02));
     // Shin: long and flared toward the ankle like a greave.
-    knee.add(this.at(this.trimmed(0.7, 2.05, 0.58, 'primary', { n: 0.5, top: 1.0, bottom: 0.72, bend: -0.04 }, 0.04), 0, -1.2, -0.14));
+    knee.add(this.at(this.trimmed(0.68, 2.05, 0.56, 'primary', { n: 0.45, top: 1.0, bottom: 0.55, bend: -0.04 }, 0.04), 0, -1.2, -0.14));
     // Navy calf with the thruster.
     knee.add(this.at(this.shell(0.56, 1.6, 0.46, 'secondary', { n: 0.5, top: 1.0, bottom: 0.6, bend: -0.08 }), 0, -1.0, 0.26));
     knee.add(this.at(this.shell(0.2, 0.06, 0.05, 'glow', { n: 0.5, seg: 10 }), 0, -0.9, 0.5));
@@ -581,8 +581,35 @@ export class Mech {
     foot.position.set(0, -2.42, 0);
     knee.add(foot);
     foot.add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), this.m.frame));
-    foot.add(this.at(this.trimmed(0.55, 0.42, 1.2, 'primary', { n: 0.5, top: 0.75, topD: 0.8, bend: 0 }, 0.035), 0, -0.25, -0.25));
-    foot.add(this.at(this.shell(0.42, 0.3, 0.5, 'secondary', { n: 0.5, top: 0.7 }), 0, -0.3, -0.82));
+    // Outlines below are side profiles: x is forward, y is up; turned so +x points to -z.
+    const toe = this.rimmed(
+      [
+        [-0.3, 0.1],
+        [0.15, 0.14],
+        [0.95, -0.3],
+        [0.8, -0.44],
+        [-0.2, -0.4],
+        [-0.32, -0.2],
+      ],
+      0.38,
+      'primary',
+      { pillow: 0.3 },
+      0.035,
+    );
+    foot.add(this.at(toe, 0, -0.1, 0, 0, Math.PI / 2, 0));
+    const tip = this.plate(
+      [
+        [0.55, -0.16],
+        [1.0, -0.32],
+        [0.82, -0.47],
+        [0.5, -0.44],
+      ],
+      0.3,
+      'secondary',
+      0.03,
+      { pillow: 0.25 },
+    );
+    foot.add(this.at(tip, 0, -0.1, 0, 0, Math.PI / 2, 0));
     const spur = this.rimmed(
       [
         [-0.2, 0.05],

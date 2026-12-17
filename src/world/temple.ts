@@ -85,7 +85,7 @@ const M = {
   redDark: new THREE.MeshStandardMaterial({ color: '#5e1f18', roughness: 0.7 }),
   glaze: new THREE.MeshStandardMaterial({ color: '#3e7a5a', roughness: 0.4 }),
   teal: new THREE.MeshStandardMaterial({ color: '#2f7468', roughness: 0.6 }),
-  tile: new THREE.MeshStandardMaterial({ color: '#9c4630', roughness: 0.5, metalness: 0.05 }),
+  tile: new THREE.MeshStandardMaterial({ color: '#7a2e22', roughness: 0.5, metalness: 0.05 }),
   roofUnder: new THREE.MeshStandardMaterial({ color: '#3b2a24', roughness: 0.85, side: THREE.BackSide }),
   gold: new THREE.MeshStandardMaterial({ color: '#d4a24a', roughness: 0.3, metalness: 0.9 }),
   bronze: new THREE.MeshStandardMaterial({ color: '#6a5030', roughness: 0.45, metalness: 0.8 }),
@@ -106,7 +106,7 @@ M.tile.onBeforeCompile = (sh) => {
     float rib = smoothstep(0.0, 0.25 + fw, r) * smoothstep(0.62 + fw, 0.38, r);
     float course = smoothstep(0.86, 0.98, fract(vRib.y / 0.7));
     float fade = 1.0 - smoothstep(0.12, 0.45, fw);
-    diffuseColor.rgb *= mix(1.0, (0.7 + 0.42 * rib) * (1.0 - course * 0.25), fade);
+    diffuseColor.rgb *= mix(1.0, (0.55 + 0.6 * rib) * (1.0 - course * 0.3), fade);
   }`,
   );
 };
@@ -121,7 +121,7 @@ function roof(w: number, d: number, h: number, overhang: number): THREE.Group {
     const dx = Math.max(0, Math.abs(x) - ridgeHalf) / (W / 2 - ridgeHalf);
     const dz = Math.abs(z) / (D / 2);
     const t = Math.min(1, Math.max(dx, dz));
-    const corner = Math.pow(Math.min(dx, dz), 2.6) * h * 0.42;
+    const corner = Math.pow(Math.min(dx, dz), 2.2) * h * 0.6;
     return { y: h * Math.pow(1 - t, 1.75) + corner, dx, dz, t };
   };
   const seg = 28;

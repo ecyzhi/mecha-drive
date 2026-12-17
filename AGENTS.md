@@ -195,7 +195,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 
 **Gotchas**
 - Rotations aren't mirrored by a negative scale on the same object. Put rotations on a child of the mirrored group, as the wings and shoulders do (`mount` / `side` is scaled, a child rotates), or avoid mirroring as the helmet fins do.
-- Keep clearcoat low (about 0.3). At 1.0 the sun glints on the pearl when it is backlit and bloom turns the mech into a glare.
+- Keep clearcoat low (about 0.1). At 1.0 the sun glints on the pearl when it is backlit and bloom turns the mech into a glare.
 - Every `Mesh` casts shadows except flames and energy blades.
 - Tens of thousands of triangles. Watch this if you add parts: shadows double the cost.
 

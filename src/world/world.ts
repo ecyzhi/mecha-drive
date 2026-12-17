@@ -251,7 +251,7 @@ export function createWorld(seed = 1337): World {
   // --- Forests on every summit and island top ---
   const spots: TreeSpot[] = [];
   const addSpots = (pts: THREE.Vector3[], big = 1) => {
-    for (const p of pts) spots.push({ p, s: (0.7 + Math.pow(rand(), 1.4) * 1.3) * big, conifer: rand() < 0.38 });
+    for (const p of pts) spots.push({ p, s: (0.7 + Math.pow(rand(), 1.4) * 1.3) * big, conifer: rand() < 0.55 });
   };
   const templeClear = (x: number, z: number) => {
     const dx = x - TEMPLE.x;
