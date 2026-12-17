@@ -60,7 +60,7 @@ src/world/
   bridge.ts           Arched stone footbridges with rails and lanterns
   landmarks.ts        Lantern spire (pagoda), Halo Arch, crystals, ruins
   waterfall.ts        Scrolling waterfall ribbons
-  world.ts            World layout: tour route, temple, peaks, islands, bridges, trees, falls, landmarks, groundAt
+  world.ts            World layout: tour route, temple, peaks, islands, bridges, trees, grass tufts, birds, falls, landmarks, groundAt
 
 src/mech/
   mech.ts             The mech model, paints and animation (see section 7)

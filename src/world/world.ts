@@ -362,6 +362,61 @@ export function createWorld(seed = 1337): World {
   const clouds = createClouds(clearPuffs);
   group.add(clouds.group);
 
+  // --- Birds wheeling around the temple, cascade and halo arch ---
+  const birdMat = new THREE.MeshStandardMaterial({
+    color: '#3a4a58',
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+    emissive: '#141c24',
+    emissiveIntensity: 0.4,
+  });
+  const wingGeo = new THREE.BufferGeometry();
+  wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 4.2, 0.9, -1.2, 4.0, 0.2, 1.8], 3));
+  wingGeo.computeVertexNormals();
+  const birds: {
+    root: THREE.Group;
+    left: THREE.Group;
+    right: THREE.Group;
+    cx: number;
+    cy: number;
+    cz: number;
+    radius: number;
+    speed: number;
+    phase: number;
+    flap: number;
+  }[] = [];
+  const birdGroup = new THREE.Group();
+  const addFlock = (cx: number, cy: number, cz: number, count: number, radius: number, seed: number) => {
+    const r = mulberry32(seed);
+    for (let i = 0; i < count; i++) {
+      const root = new THREE.Group();
+      const left = new THREE.Group();
+      const right = new THREE.Group();
+      left.add(new THREE.Mesh(wingGeo, birdMat));
+      right.add(new THREE.Mesh(wingGeo, birdMat));
+      right.scale.x = -1;
+      root.add(left, right);
+      root.scale.setScalar(0.65 + r() * 0.7);
+      birdGroup.add(root);
+      birds.push({
+        root,
+        left,
+        right,
+        cx,
+        cy: cy + (r() - 0.5) * 90,
+        cz,
+        radius: radius * (0.7 + r() * 0.6),
+        speed: (0.1 + r() * 0.12) * (r() < 0.5 ? 1 : -1),
+        phase: r() * Math.PI * 2,
+        flap: 6 + r() * 5,
+      });
+    }
+  };
+  addFlock(TEMPLE.x, TEMPLE.h + 70, TEMPLE.z, 8, 200, 501);
+  addFlock(cascadeB.x, cascadeB.y + 120, cascadeB.z, 6, 170, 502);
+  addFlock(archPos.x, archPos.y + 120, archPos.z, 6, 180, 503);
+  group.add(birdGroup);
+
   const landmarks: Landmark[] = [
     { id: 'spire', name: 'Cloud Temple', position: new THREE.Vector3(TEMPLE.x, TEMPLE.h + 60, TEMPLE.z) },
     { id: 'arch', name: 'Halo Arch', position: archPos.clone() },
@@ -384,6 +439,16 @@ export function createWorld(seed = 1337): World {
       altar.rotation.y = t * 0.6;
       altar.position.y = 40 + Math.sin(t * 1.3) * 4;
       floating.position.y = Math.sin(t * 0.4) * 6;
+      for (const b of birds) {
+        const a = t * b.speed + b.phase;
+        const rr = b.radius + Math.sin(a * 1.7 + b.phase) * 28;
+        b.root.position.set(b.cx + Math.cos(a) * rr, b.cy + Math.sin(a * 2.3 + b.phase) * 18, b.cz + Math.sin(a) * rr);
+        b.root.rotation.y = -a + (b.speed > 0 ? 0 : Math.PI);
+        b.root.rotation.z = b.speed > 0 ? -0.22 : 0.22;
+        const f = Math.sin(t * b.flap + b.phase) * 0.55 + 0.15;
+        b.left.rotation.z = -f;
+        b.right.rotation.z = f;
+      }
       clouds.update(camera);
     },
     groundAt(x, z) {
