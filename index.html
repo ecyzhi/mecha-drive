@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b2c44" />
+    <meta name="description" content="Mecha Drive: fly a mech above a sea of clouds, between floating islands. A browser 3D flight game built with Three.js." />
+    <meta property="og:title" content="Mecha Drive" />
+    <meta property="og:description" content="Fly a mech above a sea of clouds. Free flight, ring runs and a photo mode, right in your browser." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="cover.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <title>Mecha Drive · Above the Clouds</title>
+  </head>
+  <body>
+    <canvas id="game" aria-label="Mecha Drive game view"></canvas>
+
+    <div id="loading">
+      <div class="loading-mark">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3 36 34 20 26 4 34Z" fill="none" stroke="currentColor" stroke-width="2" /></svg>
+      </div>
+      <div class="loading-text">Building the sky…</div>
+    </div>
+
+    <!-- Title screen -->
+    <section id="title" hidden>
+      <div class="title-inner">
+        <p class="eyebrow">Above the sea of clouds</p>
+        <h1>Mecha <span>Drive</span></h1>
+        <p class="tagline">Pilot a winged mech between floating islands, through a giant stone halo and past a lantern-lit spire.</p>
+        <div class="menu">
+          <button class="primary" data-go="free">Free flight</button>
+          <button data-go="rings">Ring run</button>
+          <button data-open="hangar">Hangar</button>
+          <button data-open="settings">Settings</button>
+          <button data-open="help">Controls</button>
+        </div>
+        <p class="best" id="bestTime"></p>
+      </div>
+      <p class="credit">Everything you see and hear is generated in code. Built with Three.js.</p>
+    </section>
+
+    <!-- In-flight HUD -->
+    <div id="hud" hidden>
+      <div class="hud-top-left">
+        <div class="brand">MECHA DRIVE</div>
+        <div class="region" id="region">Open sky</div>
+      </div>
+      <div class="hud-top-center">
+        <canvas id="compass" width="560" height="64"></canvas>
+        <div class="trial" id="trial" hidden>
+          <span id="trialRings">0 / 0</span>
+          <strong id="trialTime">0:00.0</strong>
+        </div>
+      </div>
+      <div class="hud-top-right">
+        <canvas id="minimap" width="300" height="300"></canvas>
+        <div class="hud-buttons">
+          <button data-act="autopilot" title="Autopilot (G)">Auto</button>
+          <button data-act="chart" title="Flight chart (Tab)">Chart</button>
+          <button data-act="camera" title="Camera (C)">Cam</button>
+          <button data-act="photo" title="Photo mode (P)">Photo</button>
+          <button data-act="audio" title="Sound (M)" id="audioBtn">Sound</button>
+          <button data-act="pause" title="Menu (Esc)">Menu</button>
+        </div>
+      </div>
+      <div class="hud-bottom-left">
+        <div class="readout"><span id="speed">0</span><small>km/h</small></div>
+        <div class="bar-label">Throttle</div>
+        <div class="bar"><i id="throttleBar"></i></div>
+        <div class="bar-label">Boost</div>
+        <div class="bar boost"><i id="boostBar"></i></div>
+      </div>
+      <div class="hud-bottom-right">
+        <div class="readout"><span id="altitude">0</span><small>m</small></div>
+        <div class="status" id="status">Flight assist on</div>
+      </div>
+      <div id="reticle"><i></i></div>
+      <div id="stickDot"></div>
+      <div id="marker" hidden><span></span></div>
+      <div id="toast"></div>
+      <div class="hint" id="hint">Hold left mouse and drag to steer · W/S pitch · A/D bank · Space boost · H for controls</div>
+    </div>
+
+    <!-- Touch controls -->
+    <div id="touch" hidden>
+      <div id="tstick"><div id="tknob"></div></div>
+      <div class="tbuttons">
+        <button id="tup">Thr +</button>
+        <button id="tdown">Thr −</button>
+        <button id="tboost" class="big">Boost</button>
+      </div>
+    </div>
+
+    <!-- Photo mode bar -->
+    <div id="photoBar" hidden>
+      <span>Photo mode · drag to orbit · scroll to zoom</span>
+      <button id="savePhoto" class="primary">Save photo</button>
+      <button id="exitPhoto">Back to flight</button>
+    </div>
+
+    <!-- Flight chart -->
+    <div id="chart" hidden>
+      <div class="chart-panel">
+        <header><h2>Flight chart</h2><button class="close" data-close="chart" aria-label="Close">×</button></header>
+        <canvas id="chartMap" width="720" height="720"></canvas>
+        <div class="chart-list" id="chartList"></div>
+        <p class="chart-note">Choose a landmark and the autopilot flies you there. Move the stick to take over.</p>
+      </div>
+    </div>
+
+    <!-- Hangar -->
+    <dialog id="hangar">
+      <header><h2>Hangar</h2><button class="close" data-close="hangar" aria-label="Close">×</button></header>
+      <p class="sub">Choose a paint scheme. It is saved on this device.</p>
+      <div class="paints" id="paints"></div>
+      <label class="row">Custom armour colour <input type="color" id="customColor" value="#ece6da" /></label>
+      <footer><button class="primary" data-close="hangar">Equip</button></footer>
+    </dialog>
+
+    <!-- Settings -->
+    <dialog id="settings">
+      <header><h2>Settings</h2><button class="close" data-close="settings" aria-label="Close">×</button></header>
+      <label class="row">Graphics
+        <select id="quality">
+          <option value="low">Low · fastest</option>
+          <option value="medium">Medium</option>
+          <option value="high">High</option>
+          <option value="ultra">Ultra · bloom and full resolution</option>
+        </select>
+      </label>
+      <label class="row">Sky
+        <select id="skySel">
+          <option value="dawn">Morning</option>
+          <option value="day">High sun</option>
+          <option value="dusk">Golden hour</option>
+        </select>
+      </label>
+      <label class="row check"><input type="checkbox" id="invert" /> Invert pitch</label>
+      <label class="row check"><input type="checkbox" id="assist" checked /> Flight assist (levels the wings)</label>
+      <label class="row check"><input type="checkbox" id="music" checked /> Music</label>
+      <label class="row check"><input type="checkbox" id="fps" /> Show frame rate</label>
+      <footer><button class="primary" data-close="settings">Done</button></footer>
+    </dialog>
+
+    <!-- Controls -->
+    <dialog id="help">
+      <header><h2>Controls</h2><button class="close" data-close="help" aria-label="Close">×</button></header>
+      <div class="help-grid">
+        <div><kbd>Mouse drag</kbd><span>Steer (hold left button)</span></div>
+        <div><kbd>W</kbd><kbd>S</kbd><span>Pitch up / down</span></div>
+        <div><kbd>A</kbd><kbd>D</kbd><span>Bank left / right</span></div>
+        <div><kbd>Q</kbd><kbd>E</kbd><span>Yaw left / right</span></div>
+        <div><kbd>Shift</kbd><kbd>Z</kbd><span>Throttle up / down</span></div>
+        <div><kbd>Space</kbd><span>Boost</span></div>
+        <div><kbd>X</kbd><span>Air brake</span></div>
+        <div><kbd>L</kbd><span>Land / take off</span></div>
+        <div><kbd>G</kbd><span>Autopilot tour</span></div>
+        <div><kbd>Tab</kbd><span>Flight chart</span></div>
+        <div><kbd>C</kbd><span>Change camera</span></div>
+        <div><kbd>B</kbd><span>Look back (hold)</span></div>
+        <div><kbd>Right drag</kbd><kbd>Wheel</kbd><span>Orbit / zoom camera</span></div>
+        <div><kbd>P</kbd><span>Photo mode</span></div>
+        <div><kbd>V</kbd><span>Hide HUD</span></div>
+        <div><kbd>T</kbd><span>Switch free flight / ring run</span></div>
+        <div><kbd>R</kbd><span>Reset to start</span></div>
+        <div><kbd>M</kbd><kbd>F</kbd><span>Sound / full screen</span></div>
+        <div><kbd>Gamepad</kbd><span>Left stick fly, right stick camera, triggers throttle, A boost</span></div>
+      </div>
+      <footer><button class="primary" data-close="help">Got it</button></footer>
+    </dialog>
+
+    <div id="fpsMeter" hidden></div>
+    <div id="fade"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

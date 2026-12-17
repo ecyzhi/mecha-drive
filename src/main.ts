@@ -1,0 +1,648 @@
+import './style.css';
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { Input } from './core/input';
+import { CameraRig } from './core/cameraRig';
+import { loadSettings, saveSettings, type Quality } from './core/settings';
+import { SKY_PRESETS, applyPresetToUniforms, atmosphereUniforms, sunDirection, type SkyPresetId } from './world/atmosphere';
+import { createSky } from './world/sky';
+import { createWorld, type Landmark } from './world/world';
+import { Mech, PAINTS, type Paint } from './mech/mech';
+import { FlightModel } from './mech/flight';
+import { Trail } from './mech/trail';
+import { AudioEngine } from './audio/audio';
+import { Hud } from './ui/hud';
+import { RingRun, formatTime } from './modes/ringRun';
+
+// Make the built-in fog match the custom shaders' softer curve.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
+  'float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );',
+  'float fogFactor = 1.0 - exp( - pow( vFogDepth * fogDensity, 1.35 ) );',
+);
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const settings = loadSettings();
+
+// ---------- Renderer ----------
+const canvas = $<HTMLCanvasElement>('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 1, 40000);
+camera.position.set(0, 500, 1600);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.95);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+let resolutionScale = 1;
+function basePixelRatio(q: Quality) {
+  const dpr = window.devicePixelRatio || 1;
+  return q === 'low' ? 0.7 : q === 'medium' ? 1 : q === 'high' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
+}
+function resize() {
+  const pr = basePixelRatio(settings.quality) * resolutionScale;
+  renderer.setPixelRatio(pr);
+  renderer.setSize(innerWidth, innerHeight, false);
+  composer.setPixelRatio(pr);
+  composer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+
+// ---------- Lights and sky ----------
+const sun = new THREE.DirectionalLight('#ffffff', 3);
+sun.castShadow = true;
+sun.shadow.camera.left = sun.shadow.camera.bottom = -140;
+sun.shadow.camera.right = sun.shadow.camera.top = 140;
+sun.shadow.camera.near = 10;
+sun.shadow.camera.far = 1600;
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.6;
+scene.add(sun, sun.target);
+const hemi = new THREE.HemisphereLight('#bcd6f0', '#5d6a62', 1.1);
+scene.add(hemi);
+const sky = createSky();
+scene.add(sky);
+scene.fog = new THREE.FogExp2('#c9dceb', 0.0001);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT: THREE.WebGLRenderTarget | null = null;
+function applySky(id: SkyPresetId) {
+  const p = SKY_PRESETS[id];
+  applyPresetToUniforms(p);
+  sun.color.set(p.sunColor);
+  sun.intensity = p.sunIntensity;
+  hemi.color.set(p.hemiSky);
+  hemi.groundColor.set(p.hemiGround);
+  (scene.fog as THREE.FogExp2).color.set(p.fog);
+  (scene.fog as THREE.FogExp2).density = p.fogDensity;
+  renderer.toneMappingExposure = p.exposure;
+  // Reflections for the mech's metal come from the sky itself.
+  const envScene = new THREE.Scene();
+  const envSky = createSky();
+  envScene.add(envSky);
+  envRT?.dispose();
+  envRT = pmrem.fromScene(envScene, 0.02);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = 0.8;
+}
+
+function applyQuality(q: Quality) {
+  settings.quality = q;
+  resolutionScale = 1;
+  renderer.shadowMap.enabled = q !== 'low';
+  const size = q === 'ultra' ? 4096 : q === 'high' ? 2048 : 1024;
+  if (sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.set(size, size);
+    sun.shadow.map?.dispose();
+    sun.shadow.map = null;
+  }
+  bloom.enabled = q !== 'low';
+  bloom.strength = q === 'ultra' ? 0.55 : 0.4;
+  world?.clouds.setPuffCount(q === 'low' ? 300 : q === 'medium' ? 600 : 100000);
+  resize();
+}
+
+// ---------- Game objects ----------
+const input = new Input(canvas);
+const rig = new CameraRig(camera);
+const audio = new AudioEngine();
+const flight = new FlightModel();
+const mech = new Mech();
+const trails = [new Trail(34, 0.32), new Trail(34, 0.32)];
+let world: ReturnType<typeof createWorld>;
+let hud: Hud;
+let rings: RingRun;
+let routePts: THREE.Vector3[] = [];
+
+type State = 'title' | 'flight' | 'photo';
+let state: State = 'title';
+let mode: 'free' | 'rings' = 'free';
+let paused = false;
+let sessionActive = false;
+let autopilot: { kind: 'route' } | { kind: 'landmark'; landmark: Landmark } | null = null;
+let apT = 0;
+const discovered = new Set<string>();
+
+function currentPaint(): Paint {
+  const base = PAINTS.find((p) => p.id === settings.paint) ?? PAINTS[0];
+  return settings.customColor ? { ...base, primary: settings.customColor } : base;
+}
+function applyPaint() {
+  const p = currentPaint();
+  mech.setPaint(p);
+  trails.forEach((t) => t.setColor(new THREE.Color(p.trail)));
+}
+
+// ---------- UI wiring ----------
+const titleEl = $('title');
+const hudEl = $('hud');
+const touchEl = $('touch');
+const photoBar = $('photoBar');
+const chartEl = $('chart');
+const isTouch = matchMedia('(pointer: coarse)').matches;
+
+function openDialog(id: string) {
+  const d = $<HTMLDialogElement>(id);
+  if (!d.open) d.showModal();
+}
+document.querySelectorAll<HTMLElement>('[data-open]').forEach((b) => (b.onclick = () => openDialog(b.dataset.open!)));
+document.querySelectorAll<HTMLElement>('[data-close]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      const id = b.dataset.close!;
+      const el = $(id);
+      if (el instanceof HTMLDialogElement) el.close();
+      else el.hidden = true;
+    }),
+);
+document.querySelectorAll<HTMLElement>('[data-go]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      audio.start();
+      const go = b.dataset.go;
+      if (go === 'resume') resume();
+      else startFlight(go === 'rings' ? 'rings' : 'free');
+    }),
+);
+document.querySelectorAll<HTMLElement>('[data-act]').forEach((b) => (b.onclick = () => input.emit(b.dataset.act as never)));
+
+function updateBest() {
+  $('bestTime').textContent = settings.bestRingTime ? `Best ring run · ${formatTime(settings.bestRingTime)}` : '';
+}
+
+// Hangar
+const paintsEl = $('paints');
+function renderPaints() {
+  paintsEl.innerHTML = '';
+  for (const p of PAINTS) {
+    const b = document.createElement('button');
+    b.className = 'paint' + (p.id === settings.paint ? ' on' : '');
+    b.innerHTML = `<span class="swatch"><i style="background:${p.primary}"></i><i style="background:${p.secondary}"></i><i style="background:${p.glow}"></i></span>${p.name}`;
+    b.onclick = () => {
+      settings.paint = p.id;
+      settings.customColor = '';
+      ($('customColor') as HTMLInputElement).value = p.primary;
+      saveSettings(settings);
+      applyPaint();
+      renderPaints();
+    };
+    paintsEl.appendChild(b);
+  }
+}
+const customColor = $<HTMLInputElement>('customColor');
+customColor.oninput = () => {
+  settings.customColor = customColor.value;
+  saveSettings(settings);
+  applyPaint();
+};
+
+// Settings
+const qualitySel = $<HTMLSelectElement>('quality');
+const skySel = $<HTMLSelectElement>('skySel');
+const invertEl = $<HTMLInputElement>('invert');
+const assistEl = $<HTMLInputElement>('assist');
+const musicEl = $<HTMLInputElement>('music');
+const fpsEl = $<HTMLInputElement>('fps');
+qualitySel.value = settings.quality;
+skySel.value = settings.sky;
+invertEl.checked = settings.invertPitch;
+assistEl.checked = settings.assist;
+musicEl.checked = settings.music;
+fpsEl.checked = settings.showFps;
+qualitySel.onchange = () => {
+  applyQuality(qualitySel.value as Quality);
+  saveSettings(settings);
+};
+skySel.onchange = () => {
+  settings.sky = skySel.value as SkyPresetId;
+  applySky(settings.sky);
+  saveSettings(settings);
+};
+invertEl.onchange = () => {
+  settings.invertPitch = input.invertPitch = invertEl.checked;
+  saveSettings(settings);
+};
+assistEl.onchange = () => {
+  settings.assist = flight.assist = assistEl.checked;
+  hud?.setStatus(flight.assist ? 'Flight assist on' : 'Flight assist off');
+  saveSettings(settings);
+};
+musicEl.onchange = () => {
+  settings.music = musicEl.checked;
+  audio.setMusic(settings.music);
+  saveSettings(settings);
+};
+fpsEl.onchange = () => {
+  settings.showFps = fpsEl.checked;
+  $('fpsMeter').hidden = !settings.showFps;
+  saveSettings(settings);
+};
+
+// Dialogs pause the simulation.
+const anyOverlayOpen = () =>
+  [...document.querySelectorAll('dialog')].some((d) => (d as HTMLDialogElement).open) || !chartEl.hidden;
+
+// Chart
+function openChart() {
+  if (state !== 'flight') return;
+  chartEl.hidden = false;
+  const list = $('chartList');
+  list.innerHTML = '';
+  const tour = document.createElement('button');
+  tour.textContent = 'Autopilot tour';
+  tour.onclick = () => {
+    chartEl.hidden = true;
+    engageAutopilot({ kind: 'route' });
+  };
+  list.appendChild(tour);
+  for (const l of world.landmarks) {
+    const b = document.createElement('button');
+    b.textContent = l.name;
+    b.onclick = () => {
+      chartEl.hidden = true;
+      engageAutopilot({ kind: 'landmark', landmark: l });
+    };
+    list.appendChild(b);
+  }
+  hud.drawMap($('chartMap') as HTMLCanvasElement, new THREE.Vector3(0, 0, -300), 4600, 0, flight.position, flight.heading, null, routePts, true);
+}
+
+function engageAutopilot(a: NonNullable<typeof autopilot>) {
+  if (state !== 'flight') return;
+  autopilot = a;
+  if (a.kind === 'route') {
+    // Start from the nearest point of the route.
+    let best = Infinity;
+    routePts.forEach((p, i) => {
+      const d = p.distanceToSquared(flight.position);
+      if (d < best) {
+        best = d;
+        apT = i / routePts.length;
+      }
+    });
+    hud.toast('Autopilot', 'Touring the islands · steer to take over');
+  } else hud.toast('Autopilot', `Flying to ${a.landmark.name}`);
+  document.querySelector('[data-act="autopilot"]')?.classList.add('on');
+}
+function disengageAutopilot(msg = true) {
+  if (!autopilot) return;
+  autopilot = null;
+  document.querySelector('[data-act="autopilot"]')?.classList.remove('on');
+  if (msg) hud.toast('Manual control');
+}
+
+// ---------- Flow ----------
+function resetMech(pos: THREE.Vector3, look?: THREE.Vector3) {
+  flight.reset(pos, 0);
+  if (look) {
+    const d = look.clone().sub(pos);
+    flight.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-d.x, -d.z));
+  }
+  trails.forEach((t) => t.reset(pos));
+  rig.snap();
+}
+
+function startFlight(m: 'free' | 'rings') {
+  mode = m;
+  state = 'flight';
+  paused = false;
+  sessionActive = true;
+  disengageAutopilot(false);
+  titleEl.hidden = true;
+  hudEl.hidden = false;
+  touchEl.hidden = !isTouch;
+  input.enabled = true;
+  rig.mode = 'chase';
+  if (m === 'rings') {
+    const sp = rings.startPose();
+    resetMech(sp.position, sp.look);
+    rings.start();
+    $('trial').hidden = false;
+    hud.toast('Ring run', `Fly through ${rings.count} rings as fast as you can`, 3.5);
+  } else {
+    rings.stop();
+    $('trial').hidden = true;
+    resetMech(world.start.position);
+    hud.toast('Free flight', 'Explore the sea of clouds', 3);
+  }
+  flashFade();
+  document.querySelector<HTMLElement>('[data-go="resume"]')?.remove();
+}
+
+function resume() {
+  state = 'flight';
+  rig.mode = 'chase';
+  paused = false;
+  titleEl.hidden = true;
+  hudEl.hidden = false;
+  touchEl.hidden = !isTouch;
+}
+
+function showTitle() {
+  if (state === 'photo') exitPhoto();
+  state = 'title';
+  titleEl.hidden = false;
+  hudEl.hidden = true;
+  touchEl.hidden = true;
+  chartEl.hidden = true;
+  updateBest();
+  const menu = titleEl.querySelector('.menu')!;
+  if (sessionActive && !menu.querySelector('[data-go="resume"]')) {
+    const b = document.createElement('button');
+    b.className = 'primary';
+    b.dataset.go = 'resume';
+    b.textContent = 'Resume';
+    b.onclick = () => resume();
+    menu.prepend(b);
+    menu.querySelector('[data-go="free"]')?.classList.remove('primary');
+  }
+}
+
+function flashFade() {
+  const f = $('fade');
+  f.classList.add('on');
+  setTimeout(() => f.classList.remove('on'), 120);
+}
+
+function enterPhoto() {
+  if (state !== 'flight') return;
+  state = 'photo';
+  rig.photo = true;
+  hudEl.hidden = true;
+  touchEl.hidden = true;
+  photoBar.hidden = false;
+}
+function exitPhoto() {
+  rig.photo = false;
+  photoBar.hidden = true;
+  state = 'flight';
+  hudEl.hidden = false;
+  touchEl.hidden = !isTouch;
+}
+$('exitPhoto').onclick = exitPhoto;
+$('savePhoto').onclick = () => {
+  photoBar.hidden = true;
+  renderFrame();
+  canvas.toBlob((blob) => {
+    photoBar.hidden = false;
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `mecha-drive-${Date.now()}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, 'image/png');
+};
+
+// Keyboard actions
+input.on('pause', () => {
+  if (state === 'photo') return exitPhoto();
+  if (!chartEl.hidden) {
+    chartEl.hidden = true;
+    return;
+  }
+  if (state === 'flight') showTitle();
+  else if (sessionActive) resume();
+});
+input.on('chart', () => {
+  if (!chartEl.hidden) chartEl.hidden = true;
+  else openChart();
+});
+input.on('autopilot', () => (autopilot ? disengageAutopilot() : engageAutopilot({ kind: 'route' })));
+input.on('camera', () => state !== 'title' && hud.toast(rig.cycle(), '', 1.4));
+input.on('photo', () => (state === 'photo' ? exitPhoto() : enterPhoto()));
+input.on('hud', () => document.body.classList.toggle('hud-hidden'));
+input.on('help', () => openDialog('help'));
+input.on('audio', () => {
+  audio.start();
+  audio.setMuted(!audio.muted);
+  $('audioBtn').classList.toggle('on', !audio.muted);
+  hud?.toast(audio.muted ? 'Sound off' : 'Sound on', '', 1.2);
+});
+input.on('fullscreen', () => {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.documentElement.requestFullscreen?.();
+});
+input.on('reset', () => state === 'flight' && startFlight(mode));
+input.on('mode', () => state === 'flight' && startFlight(mode === 'free' ? 'rings' : 'free'));
+input.on('land', () => {
+  if (state !== 'flight') return;
+  if (flight.landed) flight.takeOff();
+  else if (!flight.tryLand(world)) hud.toast('Too high to land', 'Get within 140 m of an island');
+});
+canvas.addEventListener('pointerdown', () => audio.start());
+
+flight.onEvent = (e) => {
+  if (state !== 'flight') return;
+  if (e === 'bump') {
+    audio.thud();
+    hud.toast('Impact', '', 0.9);
+  } else if (e === 'land') {
+    hud.toast('Landed', 'Press L or throttle up to take off');
+    audio.thud();
+  } else if (e === 'takeoff') {
+    audio.whoosh();
+    hud.toast('Take off', '', 1.2);
+  } else if (e === 'cloudfloor') hud.toast('Cloud sea below', 'Pull up', 1.6);
+  else if (e === 'boundary') hud.toast('Edge of the chart', 'Turning back', 1.6);
+};
+
+// ---------- Main loop ----------
+const timer = new THREE.Timer();
+timer.connect(document);
+let elapsed = 0;
+let fpsFrames = 0;
+let fpsTime = 0;
+let lowFpsTime = 0;
+let wasBoosting = false;
+const sunDir = new THREE.Vector3();
+const tmp = new THREE.Vector3();
+
+function renderFrame() {
+  if (bloom.enabled) composer.render();
+  else renderer.render(scene, camera);
+}
+
+function tick() {
+  timer.update();
+  const dt = Math.min(timer.getDelta(), 1 / 20);
+  elapsed += dt;
+  atmosphereUniforms.uTime.value = elapsed;
+  paused = anyOverlayOpen() || (state === 'title' && sessionActive);
+
+  const simulate = state !== 'photo' && !paused;
+  if (simulate) {
+    if (state === 'title') {
+      // Attract mode: the mech tours the islands on its own.
+      apT = (apT + dt * 0.0045) % 1;
+      flight.steerTowards(world.route.getPointAt((apT + 0.02) % 1), dt);
+    } else if (autopilot) {
+      const raw = input.read();
+      if (Math.abs(raw.pitch) + Math.abs(raw.roll) > 0.35) disengageAutopilot();
+      else if (autopilot.kind === 'route') {
+        // Advance along the route at roughly the mech's speed.
+        apT = (apT + (flight.speed * dt) / world.route.getLength()) % 1;
+        flight.steerTowards(world.route.getPointAt((apT + 0.025) % 1), dt);
+      } else {
+        const target = autopilot.landmark.position.clone().add(new THREE.Vector3(0, 160, 0));
+        flight.steerTowards(target, dt);
+        if (flight.position.distanceTo(target) < 450) {
+          hud.toast('Arrived', autopilot.landmark.name);
+          disengageAutopilot(false);
+        }
+      }
+    } else {
+      flight.update(dt, input.read(), world);
+    }
+  }
+
+  // Mech transform
+  mech.root.position.copy(flight.position);
+  mech.root.quaternion.copy(flight.quaternion);
+  const boosting = flight.boosting && state === 'flight' && !autopilot;
+  if (boosting && !wasBoosting) audio.whoosh();
+  wasBoosting = boosting;
+  if (simulate) {
+    mech.update(dt, {
+      throttle: flight.throttle,
+      boost: boosting,
+      speed: flight.speed,
+      rollRate: flight.rollRate,
+      pitchRate: flight.pitchRate,
+      landed: flight.landed,
+    });
+  }
+
+  // Camera
+  if (state === 'title') rig.mode = 'cinematic';
+  rig.update(dt, flight.position, flight.quaternion, flight.speed, boosting, input, (x, z) => world.groundAt(x, z));
+
+  // Trails
+  mech.root.updateMatrixWorld(true);
+  trails.forEach((t, i) => {
+    if (simulate) t.update(mech.trailAnchors[i].getWorldPosition(tmp), camera.position);
+    t.setStrength(flight.landed ? 0 : Math.min(1, flight.speed / 120));
+  });
+
+  // Sun shadow follows the mech
+  sunDirection(SKY_PRESETS[settings.sky], sunDir);
+  sun.position.copy(flight.position).addScaledVector(sunDir, 700);
+  sun.target.position.copy(flight.position);
+
+  world.update(elapsed, camera);
+
+  // Ring run
+  if (state === 'flight' && mode === 'rings' && simulate) {
+    const r = rings.update(dt, flight.position, elapsed);
+    if (r === 'pass') {
+      audio.chime(rings.index);
+      hud.toast(`${rings.index} / ${rings.count}`, '', 0.8);
+    } else if (r === 'finish') {
+      audio.chime(5);
+      const t = rings.time;
+      const best = settings.bestRingTime;
+      if (!best || t < best) {
+        settings.bestRingTime = t;
+        saveSettings(settings);
+        hud.toast('New best', formatTime(t), 5);
+      } else hud.toast('Finished', `${formatTime(t)} · best ${formatTime(best)}`, 5);
+    }
+    $('trialRings').textContent = `${Math.min(rings.index, rings.count)} / ${rings.count}`;
+    $('trialTime').textContent = formatTime(rings.time);
+  } else rings.update(0, flight.position, elapsed);
+
+  // Landmark discovery
+  if (state === 'flight') {
+    for (const l of world.landmarks) {
+      if (!discovered.has(l.id) && l.position.distanceTo(flight.position) < 700) {
+        discovered.add(l.id);
+        hud.toast(l.name, 'Discovered', 2.6);
+      }
+    }
+  }
+
+  // HUD
+  if (state === 'flight') {
+    let target: { position: THREE.Vector3; label: string } | null = null;
+    if (mode === 'rings' && rings.next) target = { position: rings.next, label: 'Next ring' };
+    else if (autopilot?.kind === 'landmark') target = { position: autopilot.landmark.position, label: autopilot.landmark.name };
+    hud.update(dt, {
+      position: flight.position,
+      heading: flight.heading,
+      speed: flight.speed,
+      throttle: flight.throttle,
+      boost: flight.boostEnergy,
+      stick: input.stick,
+      target,
+      camera,
+    });
+  }
+
+  audio.update(dt, state === 'title' ? 100 : flight.speed, flight.throttle, boosting, flight.landed);
+
+  renderFrame();
+
+  // Frame-rate monitor and dynamic resolution
+  fpsFrames++;
+  fpsTime += dt;
+  if (fpsTime >= 0.5) {
+    const fps = fpsFrames / fpsTime;
+    if (settings.showFps) $('fpsMeter').textContent = `${Math.round(fps)} fps · ${Math.round(resolutionScale * 100)}% res`;
+    if (fps < 38) lowFpsTime += fpsTime;
+    else lowFpsTime = Math.max(0, lowFpsTime - fpsTime);
+    if (lowFpsTime > 3 && resolutionScale > 0.55) {
+      resolutionScale = Math.max(0.55, resolutionScale - 0.1);
+      lowFpsTime = 0;
+      resize();
+    } else if (fps > 58 && resolutionScale < 1) {
+      resolutionScale = Math.min(1, resolutionScale + 0.05);
+      resize();
+    }
+    fpsFrames = 0;
+    fpsTime = 0;
+  }
+}
+
+// ---------- Boot ----------
+function boot() {
+  world = createWorld();
+  scene.add(world.group);
+  hud = new Hud(world);
+  rings = new RingRun(world.route);
+  scene.add(rings.group);
+  routePts = world.route.getSpacedPoints(200);
+  scene.add(mech.root);
+  trails.forEach((t) => scene.add(t.mesh));
+  applySky(settings.sky);
+  applyQuality(settings.quality);
+  applyPaint();
+  renderPaints();
+  customColor.value = settings.customColor || currentPaint().primary;
+  input.invertPitch = settings.invertPitch;
+  flight.assist = settings.assist;
+  audio.setMusic(settings.music);
+  $('fpsMeter').hidden = !settings.showFps;
+  input.bindTouch($('tstick'), $('tknob'), $('tboost'), $('tup'), $('tdown'));
+  hud.setStatus(flight.assist ? 'Flight assist on' : 'Flight assist off');
+
+  // Attract mode starts on the tour route.
+  apT = 0.95;
+  resetMech(world.route.getPointAt(apT), world.route.getPointAt((apT + 0.02) % 1));
+  showTitle();
+  renderer.setAnimationLoop(tick);
+  // Hide the loader once the first frames have been drawn (shaders compiled).
+  requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
+  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state };
+}
+
+requestAnimationFrame(() => setTimeout(boot, 30));

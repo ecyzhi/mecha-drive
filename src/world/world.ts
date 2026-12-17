@@ -1,0 +1,279 @@
+import * as THREE from 'three';
+import { mulberry32 } from '../core/noise';
+import { buildIsland, scatterOnIsland, type Island, type IslandSpec } from './island';
+import { createWaterfall } from './waterfall';
+import { createCrystals, createHaloArch, createLanternSpire, createRuins } from './landmarks';
+import { createClouds, type CloudSystem } from './clouds';
+
+export interface Landmark {
+  id: string;
+  name: string;
+  position: THREE.Vector3;
+}
+
+export interface World {
+  group: THREE.Group;
+  islands: Island[];
+  landmarks: Landmark[];
+  route: THREE.CatmullRomCurve3;
+  clouds: CloudSystem;
+  start: { position: THREE.Vector3; heading: number };
+  update(t: number, camera: THREE.Camera): void;
+  /** Ground height below (x, z), or -Infinity over open sky. */
+  groundAt(x: number, z: number): number;
+}
+
+const ROUTE_POINTS: [number, number, number][] = [
+  [0, 430, 1500],
+  [380, 560, 250],
+  [-520, 700, -1100],
+  [-1600, 620, -2150],
+  [-2400, 560, -2600], // through the Halo Arch
+  [-3150, 470, -1500],
+  [-3050, 640, 250],
+  [-1500, 420, 1500],
+  [700, 560, 2500],
+  [2350, 720, 1650],
+  [3100, 560, -350],
+  [2600, 580, -2200],
+  [1150, 760, -1900],
+  [650, 520, 350],
+];
+
+export function createWorld(seed = 1337): World {
+  const rand = mulberry32(seed);
+  const group = new THREE.Group();
+  const islands: Island[] = [];
+  const route = new THREE.CatmullRomCurve3(
+    ROUTE_POINTS.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+    true,
+    'centripetal',
+  );
+  const routeSamples = route.getSpacedPoints(400);
+
+  const addIsland = (spec: IslandSpec) => {
+    const isl = buildIsland(spec);
+    islands.push(isl);
+    group.add(isl.mesh);
+    return isl;
+  };
+
+  // --- Landmark islands ---
+  const lantern = addIsland({ x: 0, y: 260, z: -600, radius: 430, depth: 560, seed: 11, hills: 0.6 });
+  const archWest = addIsland({ x: -2980, y: 240, z: -2780, radius: 250, depth: 420, seed: 21 });
+  addIsland({ x: -1830, y: 230, z: -2400, radius: 230, depth: 380, seed: 22 });
+  const crystal = addIsland({ x: 2600, y: 380, z: -2200, radius: 320, depth: 480, seed: 31, hills: 1.3 });
+  const cascadeA = addIsland({ x: -2850, y: 130, z: 950, radius: 340, depth: 420, seed: 41 });
+  const cascadeB = addIsland({ x: -2500, y: 300, z: 680, radius: 200, depth: 300, seed: 42 });
+  const cascadeC = addIsland({ x: -2950, y: 450, z: 560, radius: 140, depth: 230, seed: 43 });
+  const shrine = addIsland({ x: 2400, y: 520, z: 1650, radius: 230, depth: 380, seed: 51, hills: 0.3 });
+
+  // --- Scattered islands, kept clear of the tour route ---
+  const reserved = islands.map((i) => ({ x: i.x, z: i.z, r: i.radius }));
+  let placed = 0;
+  let attempts = 0;
+  while (placed < 34 && attempts < 2000) {
+    attempts++;
+    const a = rand() * Math.PI * 2;
+    const d = 900 + Math.sqrt(rand()) * 6500;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const r = 60 + Math.pow(rand(), 1.6) * 220;
+    const y = 80 + rand() * 820;
+    if (reserved.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 260)) continue;
+    const blocksRoute = routeSamples.some(
+      (p) => Math.hypot(p.x - x, p.z - z) < r * 1.3 + 160 && p.y > y - r * 1.4 - 120 && p.y < y + 160,
+    );
+    if (blocksRoute) continue;
+    reserved.push({ x, z, r });
+    addIsland({ x, y, z, radius: r, depth: r * (1 + rand() * 0.9), seed: 100 + placed, hills: 0.6 + rand() });
+    placed++;
+  }
+
+  // --- Landmarks ---
+  const spire = createLanternSpire();
+  spire.position.set(lantern.x, lantern.heightAt(lantern.x, lantern.z) - 4, lantern.z);
+  group.add(spire);
+
+  const arch = createHaloArch(260);
+  const archPos = new THREE.Vector3(-2400, 560, -2600);
+  arch.position.copy(archPos);
+  const tAtArch = 4 / ROUTE_POINTS.length;
+  const tangent = route.getTangentAt(tAtArch);
+  tangent.y = 0;
+  arch.lookAt(archPos.clone().add(tangent));
+  group.add(arch);
+
+  const ruins = createRuins(5);
+  ruins.position.set(shrine.x, shrine.heightAt(shrine.x, shrine.z) - 2, shrine.z);
+  group.add(ruins);
+  const altar = ruins.getObjectByName('altar')!;
+
+  const crystalPts = scatterOnIsland(crystal, 70, 0.85, 77);
+  group.add(createCrystals(crystalPts, 78));
+  const floatingCrystalPts: THREE.Vector3[] = [];
+  for (let i = 0; i < 40; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = 380 + rand() * 300;
+    floatingCrystalPts.push(new THREE.Vector3(crystal.x + Math.cos(a) * d, crystal.y + 40 + rand() * 300, crystal.z + Math.sin(a) * d));
+  }
+  const floating = createCrystals(floatingCrystalPts, 79, 0.6);
+  group.add(floating);
+
+  // --- Trees ---
+  const treePts: { p: THREE.Vector3; kind: number; s: number }[] = [];
+  for (const isl of islands) {
+    if (isl === crystal) continue;
+    const count = Math.round((isl.radius * isl.radius) / 1500);
+    const pts = scatterOnIsland(isl, count, 0.88, isl.seed * 13);
+    for (const p of pts) {
+      const dc = Math.hypot(p.x - isl.x, p.z - isl.z);
+      if (isl === lantern && dc < 170) continue;
+      if (isl === shrine && dc < 150) continue;
+      treePts.push({ p, kind: rand() < 0.55 ? 0 : 1, s: 0.7 + rand() * 0.9 });
+    }
+  }
+  const conifer = new THREE.ConeGeometry(7, 26, 6).translate(0, 18, 0);
+  const round = new THREE.IcosahedronGeometry(11, 0).translate(0, 18, 0);
+  const trunk = new THREE.CylinderGeometry(1.6, 2.2, 10, 5).translate(0, 5, 0);
+  const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5b4636', roughness: 1, flatShading: true });
+  const cones = treePts.filter((t) => t.kind === 0);
+  const rounds = treePts.filter((t) => t.kind === 1);
+  const coneMesh = new THREE.InstancedMesh(conifer, leafMat, cones.length);
+  const roundMesh = new THREE.InstancedMesh(round, leafMat, rounds.length);
+  const trunkMesh = new THREE.InstancedMesh(trunk, trunkMat, treePts.length);
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const c = new THREE.Color();
+  const sc = new THREE.Vector3();
+  const fill = (mesh: THREE.InstancedMesh, list: typeof treePts, hueA: string, hueB: string) => {
+    list.forEach((t, i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI * 2);
+      sc.set(t.s, t.s * (0.85 + rand() * 0.5), t.s);
+      m.compose(t.p, q, sc);
+      mesh.setMatrixAt(i, m);
+      c.set(hueA).lerp(new THREE.Color(hueB), rand());
+      mesh.setColorAt(i, c);
+    });
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  fill(coneMesh, cones, '#2f5a3a', '#4e7a3e');
+  fill(roundMesh, rounds, '#6f9a45', '#b5a24a');
+  treePts.forEach((t, i) => {
+    m.compose(t.p, q.identity(), sc.set(t.s, t.s, t.s));
+    trunkMesh.setMatrixAt(i, m);
+  });
+  trunkMesh.castShadow = true;
+  group.add(trunkMesh);
+
+  // --- Waterfalls pouring into the cloud sea ---
+  const addFalls = (isl: Island, angles: number[], width: number) => {
+    for (const a of angles) {
+      const rr = isl.rimRadius((a + Math.PI * 2) % (Math.PI * 2)) * 0.97;
+      const x = isl.x + Math.cos(a) * rr;
+      const z = isl.z + Math.sin(a) * rr;
+      const y = isl.heightAt(x, z);
+      const top = new THREE.Vector3(x, (y > -Infinity ? y : isl.y) - 2, z);
+      const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      group.add(createWaterfall(top, out, width, -40));
+    }
+  };
+  addFalls(lantern, [0.6, 2.4], 46);
+  addFalls(cascadeA, [0.2, 1.3], 60);
+  addFalls(cascadeB, [2.0], 34);
+  addFalls(cascadeC, [0.9], 24);
+  addFalls(archWest, [5.5], 30);
+  islands
+    .filter((i) => i.radius > 150 && i.seed >= 100)
+    .slice(0, 6)
+    .forEach((i) => addFalls(i, [rand() * Math.PI * 2], i.radius * 0.18));
+
+  // --- Floating rocks for parallax ---
+  const rockGeo = new THREE.IcosahedronGeometry(1, 0);
+  const rockMat = new THREE.MeshStandardMaterial({ color: '#8b7b6c', roughness: 1, flatShading: true });
+  const rockCount = 260;
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+  const e = new THREE.Euler();
+  for (let i = 0; i < rockCount; i++) {
+    const host = islands[Math.floor(rand() * islands.length)];
+    const a = rand() * Math.PI * 2;
+    const d = host.radius * (1.15 + rand() * 1.2);
+    const s = 4 + Math.pow(rand(), 2) * 30;
+    e.set(rand() * 3, rand() * 3, rand() * 3);
+    m.compose(
+      new THREE.Vector3(host.x + Math.cos(a) * d, host.y - host.depth * rand() * 0.6 + 40, host.z + Math.sin(a) * d),
+      q.setFromEuler(e),
+      sc.set(s, s * (0.6 + rand() * 0.6), s),
+    );
+    rocks.setMatrixAt(i, m);
+  }
+  rocks.castShadow = true;
+  group.add(rocks);
+
+  // --- Cloud puffs ---
+  const puffs: THREE.Vector4[] = [];
+  for (const isl of islands) {
+    const n = Math.round(3 + isl.radius / 50);
+    for (let i = 0; i < n; i++) {
+      const a = rand() * Math.PI * 2;
+      const d = isl.radius * (0.7 + rand() * 0.9);
+      puffs.push(
+        new THREE.Vector4(
+          isl.x + Math.cos(a) * d,
+          isl.y - isl.depth * (0.25 + rand() * 0.7),
+          isl.z + Math.sin(a) * d,
+          isl.radius * (0.9 + rand() * 1.3),
+        ),
+      );
+    }
+  }
+  for (let i = 0; i < 260; i++) {
+    const a = rand() * Math.PI * 2;
+    const d = Math.sqrt(rand()) * 9000;
+    const low = rand() < 0.6;
+    puffs.push(
+      new THREE.Vector4(Math.cos(a) * d, low ? 20 + rand() * 120 : 250 + rand() * 900, Math.sin(a) * d, 250 + rand() * 700),
+    );
+  }
+  // Remove puffs that would sit right on the tour route (they block the view).
+  const clearPuffs = puffs.filter((p) => !routeSamples.some((s) => s.distanceTo(new THREE.Vector3(p.x, p.y, p.z)) < p.w * 0.6));
+  const clouds = createClouds(clearPuffs);
+  group.add(clouds.group);
+
+  const landmarks: Landmark[] = [
+    { id: 'spire', name: 'Lantern Spire', position: new THREE.Vector3(lantern.x, 700, lantern.z) },
+    { id: 'arch', name: 'Halo Arch', position: archPos.clone() },
+    { id: 'crystal', name: 'Crystal Shelf', position: new THREE.Vector3(crystal.x, crystal.y + 80, crystal.z) },
+    { id: 'cascade', name: 'Cascade Steps', position: new THREE.Vector3(cascadeB.x, cascadeB.y + 60, cascadeB.z) },
+    { id: 'shrine', name: 'Sun Shrine', position: new THREE.Vector3(shrine.x, shrine.y + 60, shrine.z) },
+  ];
+
+  const start = { position: new THREE.Vector3(0, 430, 1500), heading: 0 };
+
+  return {
+    group,
+    islands,
+    landmarks,
+    route,
+    clouds,
+    start,
+    update(t, camera) {
+      altar.rotation.y = t * 0.6;
+      altar.position.y = 40 + Math.sin(t * 1.3) * 4;
+      floating.position.y = Math.sin(t * 0.4) * 6;
+      clouds.update(camera);
+    },
+    groundAt(x, z) {
+      let best = -Infinity;
+      for (const isl of islands) {
+        if (Math.abs(isl.x - x) > isl.radius * 1.4 || Math.abs(isl.z - z) > isl.radius * 1.4) continue;
+        const h = isl.heightAt(x, z);
+        if (h > best) best = h;
+      }
+      return best;
+    },
+  };
+}

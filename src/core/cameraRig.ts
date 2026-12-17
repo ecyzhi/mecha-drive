@@ -1,0 +1,127 @@
+import * as THREE from 'three';
+import { clamp, damp } from './noise';
+import type { Input } from './input';
+
+export type CameraMode = 'chase' | 'far' | 'close' | 'cinematic';
+export const CAMERA_MODES: CameraMode[] = ['chase', 'far', 'close', 'cinematic'];
+const MODE_LABEL: Record<CameraMode, string> = {
+  chase: 'Chase camera',
+  far: 'Wide camera',
+  close: 'Close camera',
+  cinematic: 'Cinematic camera',
+};
+
+export class CameraRig {
+  mode: CameraMode = 'chase';
+  photo = false;
+  private orbitYaw = 0;
+  private orbitPitch = 0;
+  private zoom = 1;
+  private readonly pos = new THREE.Vector3();
+  private readonly look = new THREE.Vector3();
+  private readonly upV = new THREE.Vector3(0, 1, 0);
+  private initialized = false;
+  private t = 0;
+
+  constructor(readonly camera: THREE.PerspectiveCamera) {}
+
+  cycle(): string {
+    const i = CAMERA_MODES.indexOf(this.mode);
+    this.mode = CAMERA_MODES[(i + 1) % CAMERA_MODES.length];
+    return MODE_LABEL[this.mode];
+  }
+
+  snap() {
+    this.initialized = false;
+  }
+
+  update(
+    dt: number,
+    target: THREE.Vector3,
+    q: THREE.Quaternion,
+    speed: number,
+    boosting: boolean,
+    input: Input,
+    groundAt: (x: number, z: number) => number,
+  ) {
+    this.t += dt;
+    // Orbit from right-drag / gamepad; eases back to centre when released (not in photo mode).
+    this.orbitYaw += input.orbit.dx;
+    this.orbitPitch = clamp(this.orbitPitch + input.orbit.dy, -1.2, 1.2);
+    input.orbit.dx = input.orbit.dy = 0;
+    if (!input.orbit.active && !this.photo) {
+      this.orbitYaw *= 1 - damp(1.5, dt);
+      this.orbitPitch *= 1 - damp(1.5, dt);
+    }
+    if (input.zoom) {
+      this.zoom = clamp(this.zoom * Math.pow(1.12, input.zoom), 0.4, 3);
+      input.zoom = 0;
+    }
+
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const mechUp = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+    // Use a yaw-only frame so the horizon stays steady; mix in some of the mech's bank.
+    const flatFwd = new THREE.Vector3(fwd.x, 0, fwd.z);
+    if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
+    flatFwd.normalize();
+
+    let dist = 26;
+    let height = 7;
+    let lag = 6;
+    if (this.mode === 'far') {
+      dist = 55;
+      height = 16;
+      lag = 4;
+    } else if (this.mode === 'close') {
+      dist = 15;
+      height = 4;
+      lag = 9;
+    }
+    dist *= this.zoom;
+    height *= Math.sqrt(this.zoom);
+
+    let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0);
+    let pitch = this.orbitPitch;
+    if (this.mode === 'cinematic' && !this.photo) {
+      yaw += 0.9 + Math.sin(this.t * 0.12) * 1.4;
+      pitch += 0.15 + Math.sin(this.t * 0.07) * 0.2;
+      dist *= 1.6;
+      lag = 2;
+    }
+
+    // Behind the mech, partly following its pitch.
+    const back = fwd.clone().lerp(flatFwd, 0.65).normalize().negate();
+    const offset = back.multiplyScalar(dist);
+    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+    const side = new THREE.Vector3().crossVectors(offset, new THREE.Vector3(0, 1, 0)).normalize();
+    offset.applyAxisAngle(side, pitch);
+    offset.y += height;
+
+    const desired = target.clone().add(offset);
+    const g = groundAt(desired.x, desired.z);
+    if (g > -Infinity) desired.y = Math.max(desired.y, g + 3);
+    desired.y = Math.max(desired.y, -20);
+
+    const lookAt = target.clone().addScaledVector(fwd, this.photo ? 0 : 12).add(new THREE.Vector3(0, 2, 0));
+    if (!this.initialized) {
+      this.pos.copy(desired);
+      this.look.copy(lookAt);
+      this.initialized = true;
+    }
+    this.pos.lerp(desired, damp(lag, dt));
+    this.look.lerp(lookAt, damp(12, dt));
+    // Keep a minimum distance so the camera never sits inside the mech when lagging.
+    const toCam = this.pos.clone().sub(target);
+    if (toCam.length() < dist * 0.55) this.pos.copy(target).add(toCam.setLength(dist * 0.55));
+
+    const upTarget = new THREE.Vector3(0, 1, 0).lerp(mechUp, this.mode === 'close' ? 0.35 : 0.2).normalize();
+    this.upV.lerp(upTarget, damp(4, dt));
+    this.camera.position.copy(this.pos);
+    this.camera.up.copy(this.upV);
+    this.camera.lookAt(this.look);
+
+    const fovTarget = 62 + clamp((speed - 80) / 220, 0, 1) * 14 + (boosting ? 6 : 0);
+    this.camera.fov += (fovTarget - this.camera.fov) * damp(3, dt);
+    this.camera.updateProjectionMatrix();
+  }
+}
