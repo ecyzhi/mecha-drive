@@ -32,6 +32,65 @@ float fbm(vec2 p) {
 `;
 
 const seaVert = /* glsl */ `
+uniform float uTime;
+uniform float uScale;
+uniform float uAmp;
+uniform vec2 uWind;
+varying vec3 vWorldPos;
+varying float vFade;
+${NOISE_GLSL}
+float fbm3(vec2 p) {
+  float s = 0.0; float a = 0.5;
+  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = r * p * 2.03 + 11.7; a *= 0.5; }
+  return s / 0.875;
+}
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  float r = length(position.xz);
+  vFade = 1.0 - smoothstep(4000.0, 15000.0, r);
+  vec2 p = wp.xz * uScale + uWind * uTime;
+  float n = fbm3(p);
+  wp.y += pow(n, 1.5) * uAmp * vFade;
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+const seaFrag = /* glsl */ `
+uniform float uTime;
+uniform float uScale;
+uniform vec2 uWind;
+uniform vec3 uCloudLit;
+uniform vec3 uCloudShade;
+varying vec3 vWorldPos;
+varying float vFade;
+${NOISE_GLSL}
+${FOG_GLSL}
+float height(vec2 p) {
+  return pow(fbm(p), 1.5);
+}
+void main() {
+  vec2 p = vWorldPos.xz * uScale + uWind * uTime;
+  float n = height(p);
+  float e = 0.012;
+  float nx = height(p + vec2(e, 0.0));
+  float nz = height(p + vec2(0.0, e));
+  float k = mix(4.0, 16.0, vFade);
+  vec3 N = normalize(vec3((n - nx) * k / e * 0.02, 1.0, (n - nz) * k / e * 0.02));
+  float h01 = smoothstep(0.12, 0.6, n);
+  float wrap = clamp(dot(N, uSunDir) * 0.65 + 0.35, 0.0, 1.0);
+  vec3 col = mix(uCloudShade, uCloudLit, clamp(h01 * 0.45 + wrap * 0.7, 0.0, 1.0));
+  col *= 0.72 + 0.28 * h01; // valleys sit in shadow
+  vec3 viewDir = normalize(vWorldPos - cameraPosition);
+  float toSun = pow(max(dot(viewDir, uSunDir), 0.0), 5.0);
+  col += uSunColor * toSun * (0.2 + 0.5 * (1.0 - h01)) * 0.6; // light glowing through thin edges
+  col = applyAtmosphere(col, vWorldPos, cameraPosition);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+const wispVert = /* glsl */ `
 varying vec3 vWorldPos;
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -39,7 +98,7 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 
-const seaFrag = /* glsl */ `
+const wispFrag = /* glsl */ `
 uniform float uTime;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
@@ -47,41 +106,55 @@ uniform float uThreshold;
 uniform float uOpacity;
 uniform float uScale;
 uniform vec2 uWind;
-uniform float uOpaque;
 varying vec3 vWorldPos;
 ${NOISE_GLSL}
 ${FOG_GLSL}
-
-float field(vec2 p) {
-  vec2 q = p + vec2(fbm(p * 0.5 + uTime * 0.01), fbm(p * 0.5 - 3.1)) * 1.4;
-  return fbm(q);
-}
-
 void main() {
   vec2 p = vWorldPos.xz * uScale + uWind * uTime;
-  float n = field(p);
-  float e = 0.05;
-  float nx = field(p + vec2(e, 0.0));
-  float nz = field(p + vec2(0.0, e));
-  vec3 nrm = normalize(vec3((n - nx) * 22.0, 1.0, (n - nz) * 22.0));
-
-  float dens = smoothstep(uThreshold, uThreshold + 0.28, n);
-  float diff = clamp(dot(nrm, uSunDir) * 0.9 + 0.25, 0.0, 1.0);
-  float puff = smoothstep(0.25, 0.85, n);
-  vec3 col = mix(uCloudShade, uCloudLit, clamp(diff * 0.75 + puff * 0.35, 0.0, 1.0));
-  // Silver lining when looking toward the sun.
+  float n = fbm(p + vec2(fbm(p * 0.5 + uTime * 0.01), 0.0));
+  float dens = smoothstep(uThreshold, uThreshold + 0.3, n);
   vec3 viewDir = normalize(vWorldPos - cameraPosition);
-  float rim = pow(max(dot(viewDir, uSunDir), 0.0), 6.0) * (1.0 - dens * 0.6);
-  col += uSunColor * rim * 0.35;
-
-  col *= 0.86;
+  vec3 col = mix(uCloudShade, uCloudLit, 0.55 + 0.45 * n);
+  col += uSunColor * pow(max(dot(viewDir, uSunDir), 0.0), 6.0) * 0.4;
   col = applyAtmosphere(col, vWorldPos, cameraPosition);
-  float alpha = mix(dens * uOpacity, 1.0, uOpaque);
-  if (uOpaque > 0.5) col = mix(col, applyAtmosphere(uCloudShade * 0.9, vWorldPos, cameraPosition), 1.0 - dens) ;
-  gl_FragColor = vec4(col, alpha);
+  float d = length(vWorldPos.xz - cameraPosition.xz);
+  float a = dens * uOpacity * (1.0 - smoothstep(9000.0, 20000.0, d));
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
+
+function polarGrid(): THREE.BufferGeometry {
+  const radii: number[] = [0];
+  let r = 0;
+  for (let i = 0; i < 80; i++) radii.push((r += 30));
+  while (r < 34000) radii.push((r *= 1.055));
+  const segs = 256;
+  const pos: number[] = [0, 0, 0];
+  const idx: number[] = [];
+  for (let i = 1; i < radii.length; i++) {
+    for (let j = 0; j < segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      pos.push(Math.cos(a) * radii[i], 0, Math.sin(a) * radii[i]);
+    }
+  }
+  for (let j = 0; j < segs; j++) idx.push(0, 1 + ((j + 1) % segs), 1 + j);
+  for (let i = 1; i < radii.length - 1; i++) {
+    const a0 = 1 + (i - 1) * segs;
+    const b0 = 1 + i * segs;
+    for (let j = 0; j < segs; j++) {
+      const a = a0 + j;
+      const b = a0 + ((j + 1) % segs);
+      const c = b0 + j;
+      const d = b0 + ((j + 1) % segs);
+      idx.push(a, b, c, b, d, c);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  return g;
+}
 
 const puffVert = /* glsl */ `
 attribute vec3 aOffset;
@@ -167,35 +240,43 @@ export function createClouds(puffPositions: THREE.Vector4[]): CloudSystem {
   const group = new THREE.Group();
 
   const layers: THREE.Mesh[] = [];
-  const layerDefs = [
-    { y: -60, threshold: 0.0, opacity: 1, scale: 0.0011, opaque: 1, wind: [0.02, 0.01] },
-    { y: -15, threshold: 0.42, opacity: 0.85, scale: 0.0009, opaque: 0, wind: [0.03, 0.012] },
-    { y: 25, threshold: 0.52, opacity: 0.7, scale: 0.0007, opaque: 0, wind: [0.04, 0.016] },
-  ];
-  const plane = new THREE.PlaneGeometry(60000, 60000, 1, 1).rotateX(-Math.PI / 2);
-  for (const d of layerDefs) {
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: seaVert,
-      fragmentShader: seaFrag,
-      uniforms: {
-        ...atmosphereUniforms,
-        uThreshold: { value: d.threshold },
-        uOpacity: { value: d.opacity },
-        uScale: { value: d.scale },
-        uWind: { value: new THREE.Vector2(d.wind[0], d.wind[1]) },
-        uOpaque: { value: d.opaque },
-      },
-      transparent: d.opaque === 0,
-      depthWrite: d.opaque === 1,
-      side: THREE.DoubleSide,
-    });
-    const m = new THREE.Mesh(plane, mat);
-    m.position.y = d.y;
-    m.frustumCulled = false;
-    m.renderOrder = d.opaque ? -5 : 5;
-    layers.push(m);
-    group.add(m);
-  }
+  const seaMat = new THREE.ShaderMaterial({
+    vertexShader: seaVert,
+    fragmentShader: seaFrag,
+    uniforms: {
+      ...atmosphereUniforms,
+      uScale: { value: 0.0012 },
+      uAmp: { value: 240 },
+      uWind: { value: new THREE.Vector2(0.02, 0.008) },
+    },
+  });
+  const sea = new THREE.Mesh(polarGrid(), seaMat);
+  sea.position.y = -150;
+  sea.frustumCulled = false;
+  sea.renderOrder = -5;
+  layers.push(sea);
+  group.add(sea);
+
+  const wispMat = new THREE.ShaderMaterial({
+    vertexShader: wispVert,
+    fragmentShader: wispFrag,
+    uniforms: {
+      ...atmosphereUniforms,
+      uThreshold: { value: 0.5 },
+      uOpacity: { value: 0.55 },
+      uScale: { value: 0.0006 },
+      uWind: { value: new THREE.Vector2(0.04, 0.016) },
+    },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const wisps = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), wispMat);
+  wisps.position.y = 70;
+  wisps.frustumCulled = false;
+  wisps.renderOrder = 5;
+  layers.push(wisps);
+  group.add(wisps);
 
   // Billboard cloud puffs drifting between the islands.
   const base = new THREE.PlaneGeometry(1, 1);
@@ -233,8 +314,8 @@ export function createClouds(puffPositions: THREE.Vector4[]): CloudSystem {
     update(camera) {
       // Keep the cloud planes centred on the camera so they never end.
       for (const l of layers) {
-        l.position.x = Math.round(camera.position.x / 500) * 500;
-        l.position.z = Math.round(camera.position.z / 500) * 500;
+        l.position.x = Math.round(camera.position.x / 30) * 30;
+        l.position.z = Math.round(camera.position.z / 30) * 30;
       }
     },
     setPuffCount(count) {

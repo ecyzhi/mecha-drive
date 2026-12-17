@@ -65,8 +65,8 @@ export class CameraRig {
     if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
     flatFwd.normalize();
 
-    let dist = 26;
-    let height = 7;
+    let dist = 21;
+    let height = 3.5;
     let lag = 6;
     if (this.mode === 'far') {
       dist = 55;
@@ -80,7 +80,8 @@ export class CameraRig {
     dist *= this.zoom;
     height *= Math.sqrt(this.zoom);
 
-    let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0);
+    // A slight three-quarter angle shows off the mech's silhouette.
+    let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0) + (this.mode === 'chase' || this.mode === 'close' ? 0.38 : 0);
     let pitch = this.orbitPitch;
     if (this.mode === 'cinematic' && !this.photo) {
       yaw += 0.9 + Math.sin(this.t * 0.12) * 1.4;

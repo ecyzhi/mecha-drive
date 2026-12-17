@@ -14,7 +14,7 @@ export interface Settings {
   bestRingTime: number;
 }
 
-const KEY = 'mecha-drive.settings.v1';
+const KEY = 'mecha-drive.settings.v2';
 
 function defaultQuality(): Quality {
   const coarse = matchMedia('(pointer: coarse)').matches;
@@ -25,12 +25,12 @@ function defaultQuality(): Quality {
 export function loadSettings(): Settings {
   const defaults: Settings = {
     quality: defaultQuality(),
-    sky: 'dawn',
+    sky: 'dusk',
     invertPitch: false,
     assist: true,
     music: true,
     showFps: false,
-    paint: 'ivory',
+    paint: 'seraph',
     customColor: '',
     bestRingTime: 0,
   };

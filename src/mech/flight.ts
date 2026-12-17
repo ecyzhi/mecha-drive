@@ -174,6 +174,24 @@ export class FlightModel {
         }
       }
     }
+    // Granite peaks: push out of the rock sideways.
+    for (const pk of world.peaks) {
+      const dx = p.x - pk.x;
+      const dz = p.z - pk.z;
+      if (Math.abs(dx) > pk.radius * 1.6 || Math.abs(dz) > pk.radius * 1.6 || p.y > pk.top) continue;
+      const r = pk.radiusAt(p.y) + 4;
+      const d = Math.hypot(dx, dz);
+      if (r > 0 && d < r && pk.summitAt(p.x, p.z) === -Infinity) {
+        const push = (r - d) / Math.max(d, 0.001);
+        p.x += dx * push;
+        p.z += dz * push;
+        this.speed *= 0.95;
+        if (this.bumpCooldown <= 0) {
+          this.onEvent('bump');
+          this.bumpCooldown = 0.8;
+        }
+      }
+    }
     // The sea of clouds is a soft floor.
     if (p.y < 20) {
       const depth = 20 - p.y;

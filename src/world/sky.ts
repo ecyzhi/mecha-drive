@@ -17,7 +17,24 @@ uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uCloudShade;
 uniform vec3 uFogColor;
+uniform vec3 uCloudLit;
+uniform float uTime;
 varying vec3 vWorldPos;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+}
+float fbm(vec2 p) {
+  float s = 0.0; float a = 0.5; mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = r * p * 2.02 + 7.3; a *= 0.5; }
+  return s;
+}
 
 void main() {
   vec3 dir = normalize(vWorldPos - cameraPosition);
@@ -37,6 +54,19 @@ void main() {
   float m = max(mu, 0.0);
   col += uSunColor * (pow(m, 6.0) * 0.12 + pow(m, 60.0) * 0.45 + pow(m, 600.0) * 2.0);
   col += uSunColor * smoothstep(0.99955, 0.9998, mu) * 30.0;
+
+  // A layer of sunlit clouds in the sky: project the view ray onto a high plane.
+  if (h > 0.0) {
+    vec2 uv = dir.xz / (h + 0.08) * 0.9 + vec2(uTime * 0.004, uTime * 0.0015);
+    float c = fbm(uv * 1.4);
+    float c2 = fbm(uv * 3.1 + 4.0);
+    float cover = smoothstep(0.56, 0.84, c * 0.75 + c2 * 0.35);
+    float thick = smoothstep(0.55, 0.95, c);
+    vec3 lit = mix(mix(uCloudShade, uHorizon, 0.35), uCloudLit, 0.6 + 0.4 * (1.0 - thick));
+    lit += uSunColor * pow(m, 4.0) * 0.6 * (1.0 - thick * 0.6);
+    float fadeH = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.55, 0.95, h) * 0.6);
+    col = mix(col, lit, cover * fadeH * 0.85);
+  }
 
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
