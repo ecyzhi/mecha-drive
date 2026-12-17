@@ -4,6 +4,8 @@ import { buildIsland, scatterOnIsland, type Island, type IslandSpec } from './is
 import { createWaterfall } from './waterfall';
 import { createCrystals, createHaloArch, createLanternSpire, createRuins } from './landmarks';
 import { createClouds, type CloudSystem } from './clouds';
+import { createDistantRanges, createPeak, type Peak } from './mountains';
+import { createPines, createTemple } from './temple';
 
 export interface Landmark {
   id: string;
@@ -14,6 +16,7 @@ export interface Landmark {
 export interface World {
   group: THREE.Group;
   islands: Island[];
+  peaks: Peak[];
   landmarks: Landmark[];
   route: THREE.CatmullRomCurve3;
   clouds: CloudSystem;
@@ -59,7 +62,6 @@ export function createWorld(seed = 1337): World {
   };
 
   // --- Landmark islands ---
-  const lantern = addIsland({ x: 0, y: 260, z: -600, radius: 430, depth: 560, seed: 11, hills: 0.6 });
   const archWest = addIsland({ x: -2980, y: 240, z: -2780, radius: 250, depth: 420, seed: 21 });
   addIsland({ x: -1830, y: 230, z: -2400, radius: 230, depth: 380, seed: 22 });
   const crystal = addIsland({ x: 2600, y: 380, z: -2200, radius: 320, depth: 480, seed: 31, hills: 1.3 });
@@ -68,11 +70,45 @@ export function createWorld(seed = 1337): World {
   const cascadeC = addIsland({ x: -2950, y: 450, z: 560, radius: 140, depth: 230, seed: 43 });
   const shrine = addIsland({ x: 2400, y: 520, z: 1650, radius: 230, depth: 380, seed: 51, hills: 0.3 });
 
+  // --- Mountains: a temple summit and granite peaks rising from the clouds ---
+  const peaks: Peak[] = [];
+  const pinePts: THREE.Vector3[] = [];
+  const TEMPLE = { x: 0, z: -600, h: 620 };
+  const templePeak = createPeak({ x: TEMPLE.x, z: TEMPLE.z, height: TEMPLE.h, radius: 250, seed: 11, flatTop: true, satellites: 4 });
+  group.add(templePeak.group);
+  peaks.push(...templePeak.peaks);
+  pinePts.push(...templePeak.pinePoints);
+  const reservedPeaks: { x: number; z: number; r: number }[] = [{ x: TEMPLE.x, z: TEMPLE.z, r: 700 }];
+  let peakTries = 0;
+  while (reservedPeaks.length < 15 && peakTries < 1500) {
+    peakTries++;
+    const a = rand() * Math.PI * 2;
+    const d = 1400 + Math.sqrt(rand()) * 7000;
+    const x = Math.cos(a) * d;
+    const z = Math.sin(a) * d;
+    const r = 110 + rand() * 170;
+    if (reservedPeaks.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r * 2.4 + 200)) continue;
+    if (islands.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + r * 2.2 + 150)) continue;
+    if (routeSamples.some((p) => Math.hypot(p.x - x, p.z - z) < r * 2.3 + 220)) continue;
+    reservedPeaks.push({ x, z, r: r * 2 });
+    const pk = createPeak({ x, z, height: 450 + rand() * 1000, radius: r, seed: 200 + reservedPeaks.length * 7, satellites: 2 + Math.floor(rand() * 3) });
+    group.add(pk.group);
+    peaks.push(...pk.peaks);
+    pinePts.push(...pk.pinePoints);
+  }
+  group.add(createPines(pinePts, 17));
+  group.add(createDistantRanges());
+
+  const temple = createTemple();
+  temple.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
+  temple.rotation.y = Math.PI; // faces the start (south)
+  group.add(temple);
+
   // --- Scattered islands, kept clear of the tour route ---
-  const reserved = islands.map((i) => ({ x: i.x, z: i.z, r: i.radius }));
+  const reserved = [...islands.map((i) => ({ x: i.x, z: i.z, r: i.radius })), ...reservedPeaks];
   let placed = 0;
   let attempts = 0;
-  while (placed < 34 && attempts < 2000) {
+  while (placed < 24 && attempts < 2000) {
     attempts++;
     const a = rand() * Math.PI * 2;
     const d = 900 + Math.sqrt(rand()) * 6500;
@@ -92,7 +128,8 @@ export function createWorld(seed = 1337): World {
 
   // --- Landmarks ---
   const spire = createLanternSpire();
-  spire.position.set(lantern.x, lantern.heightAt(lantern.x, lantern.z) - 4, lantern.z);
+  spire.scale.setScalar(0.32);
+  spire.position.set(TEMPLE.x + 46, TEMPLE.h + 0.5, TEMPLE.z + 40);
   group.add(spire);
 
   const arch = createHaloArch(260);
@@ -128,7 +165,6 @@ export function createWorld(seed = 1337): World {
     const pts = scatterOnIsland(isl, count, 0.88, isl.seed * 13);
     for (const p of pts) {
       const dc = Math.hypot(p.x - isl.x, p.z - isl.z);
-      if (isl === lantern && dc < 170) continue;
       if (isl === shrine && dc < 150) continue;
       treePts.push({ p, kind: rand() < 0.55 ? 0 : 1, s: 0.7 + rand() * 0.9 });
     }
@@ -181,7 +217,7 @@ export function createWorld(seed = 1337): World {
       group.add(createWaterfall(top, out, width, -40));
     }
   };
-  addFalls(lantern, [0.6, 2.4], 46);
+  group.add(createWaterfall(new THREE.Vector3(TEMPLE.x - 70, TEMPLE.h - 14, TEMPLE.z + 10), new THREE.Vector3(-1, 0, 0.2).normalize(), 22, -60));
   addFalls(cascadeA, [0.2, 1.3], 60);
   addFalls(cascadeB, [2.0], 34);
   addFalls(cascadeC, [0.9], 24);
@@ -244,7 +280,7 @@ export function createWorld(seed = 1337): World {
   group.add(clouds.group);
 
   const landmarks: Landmark[] = [
-    { id: 'spire', name: 'Lantern Spire', position: new THREE.Vector3(lantern.x, 700, lantern.z) },
+    { id: 'spire', name: 'Cloud Temple', position: new THREE.Vector3(TEMPLE.x, TEMPLE.h + 60, TEMPLE.z) },
     { id: 'arch', name: 'Halo Arch', position: archPos.clone() },
     { id: 'crystal', name: 'Crystal Shelf', position: new THREE.Vector3(crystal.x, crystal.y + 80, crystal.z) },
     { id: 'cascade', name: 'Cascade Steps', position: new THREE.Vector3(cascadeB.x, cascadeB.y + 60, cascadeB.z) },
@@ -256,6 +292,7 @@ export function createWorld(seed = 1337): World {
   return {
     group,
     islands,
+    peaks,
     landmarks,
     route,
     clouds,
@@ -268,6 +305,10 @@ export function createWorld(seed = 1337): World {
     },
     groundAt(x, z) {
       let best = -Infinity;
+      for (const pk of peaks) {
+        const h = pk.summitAt(x, z);
+        if (h > best) best = h;
+      }
       for (const isl of islands) {
         if (Math.abs(isl.x - x) > isl.radius * 1.4 || Math.abs(isl.z - z) > isl.radius * 1.4) continue;
         const h = isl.heightAt(x, z);

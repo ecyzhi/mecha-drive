@@ -1,6 +1,6 @@
 # Mecha Drive
 
-Fly a winged mech above a sea of clouds, between floating islands, through a giant stone halo and past a lantern-lit spire. A 3D flight game that runs in the browser.
+Fly a winged mech above a sea of clouds, between floating islands, through a giant stone halo and past a temple on a mountain peak. A 3D flight game that runs in the browser.
 
 **Play:** https://ecyzhi.github.io/mecha-drive/ (once GitHub Pages is switched on, see below)
 
@@ -10,7 +10,8 @@ Everything is generated in code: the mech, the islands, the clouds, the music an
 
 ## Features
 
-- Free flight over a hand-placed archipelago with five landmarks: Lantern Spire, Halo Arch, Crystal Shelf, Cascade Steps and Sun Shrine
+- Granite peaks and distant mountain ranges rising out of a billowing 3D cloud sea
+- Free flight over a hand-placed archipelago with five landmarks: Cloud Temple, Halo Arch, Crystal Shelf, Cascade Steps and Sun Shrine
 - Ring run: a timed course of 18 rings, with your best time saved
 - Autopilot tour and a flight chart that flies you to any landmark
 - Hangar with five paint schemes plus a custom armour colour

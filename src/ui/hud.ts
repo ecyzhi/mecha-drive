@@ -183,6 +183,17 @@ export class Hud {
       g.arc(x, z, Math.max(1.5, r), 0, Math.PI * 2);
       g.fill();
     }
+    for (const pk of this.world.peaks) {
+      const x = tx(pk.x);
+      const z = tz(pk.z);
+      if (Math.abs(x) > w || Math.abs(z) > w) continue;
+      g.fillStyle = 'rgba(150,140,128,0.85)';
+      g.beginPath();
+      g.moveTo(x, z - Math.max(3, pk.radius * s * 0.9));
+      g.lineTo(x + Math.max(2.5, pk.radius * s * 0.8), z + Math.max(2, pk.radius * s * 0.5));
+      g.lineTo(x - Math.max(2.5, pk.radius * s * 0.8), z + Math.max(2, pk.radius * s * 0.5));
+      g.fill();
+    }
     for (const l of this.world.landmarks) {
       g.fillStyle = '#e8c27a';
       const x = tx(l.position.x);
