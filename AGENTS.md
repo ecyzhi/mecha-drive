@@ -1,0 +1,248 @@
+# AGENTS.md: handoff notes for Mecha Drive
+
+Read this before changing anything. It covers what the project is, how it is built and shipped, how the code fits together, how to check your work, and what is left to do. For players' controls and features, see `README.md`.
+
+## 1. What this is
+
+- **Mecha Drive** is a browser 3D flight game. You pilot a winged mech above a golden sea of clouds, between granite peaks, floating islands, a temple on a mountain top, a giant stone halo and stone bridges.
+- **Live:** https://ecyzhi.com/mecha-drive/. `https://ecyzhi.github.io/mecha-drive/` redirects there through the owner's custom domain.
+- **Repo:** `ecyzhi/mecha-drive` (public). The default branch is `main`.
+- **Everything is procedural.** There are no model, texture or audio files. Geometry, materials, shaders, music and sound effects are all generated in code. The only binary assets are `public/cover.jpg` (a game screenshot used for social previews) and `public/favicon.svg`. Keep it that way unless the owner says otherwise.
+- **Inspiration.** The look is inspired by a sea-of-clouds mech flight demo ("Longwind" / changfeng). Names, world, mech design and code here are original. Don't copy another game's assets, characters, names or levels.
+
+## 2. Stack and commands
+
+| Piece | Version / notes |
+| --- | --- |
+| Vite | 8.x (rolldown). `base: './'` so the build works under `/mecha-drive/`. |
+| TypeScript | 7.x, `strict`, `noUnusedLocals`, `noUnusedParameters`. Unused private class fields fail the typecheck too. |
+| three | 0.187 with `@types/three` 0.187. WebGL2 renderer, `three/examples/jsm` add-ons. |
+| Audio | Web Audio API synthesis (`src/audio/audio.ts`). |
+
+```bash
+npm ci
+npm run dev         # local dev server
+npm run typecheck   # tsc --noEmit; must pass
+npm run build       # vite build -> dist/
+npx vite preview --port 4173 --strictPort   # serve dist/ for screenshot checks
+```
+
+The JS bundle is about 690 KB minified (about 180 KB gzip), mostly three.js. `chunkSizeWarningLimit` is raised in `vite.config.ts` on purpose.
+
+## 3. Shipping
+
+- `.github/workflows/deploy.yml` runs on every push to `main` (or a manual run). It does `npm ci`, then typecheck, build, and deploys `dist/` with `actions/deploy-pages`.
+- Pages is set to **Source: GitHub Actions**. The `github-pages` environment allows deployments from `main`.
+- **No CI runs on pull requests.** The only automatic check is the deploy after merge, so run typecheck, build and the screenshot check (section 6) yourself before opening a PR.
+- **Working agreement with the owner:** work on a branch, open a PR, and the owner merges. Don't push to `main` directly unless the owner asks. After a merge, check the live site.
+
+## 4. Code map
+
+```
+index.html            Canvas, loading screen, title menu, HUD, dialogs (hangar, settings, help), touch controls
+src/main.ts           Renderer, post-processing chain, quality levels, UI wiring, game state, main loop
+src/style.css         Glass UI with a gold accent
+
+src/core/
+  settings.ts         Saved settings (localStorage key 'mecha-drive.settings.v2'); default quality by device
+  input.ts            Keyboard, mouse (virtual stick, orbit, zoom), gamepad, touch
+  cameraRig.ts        Chase / far / close / cinematic cameras, photo-mode orbit, speed-based FOV
+  noise.ts            mulberry32 RNG, value noise, fbm, small math helpers
+
+src/world/
+  atmosphere.ts       Sky presets (dawn "Morning", day "High sun", dusk "Golden hour"), shared atmosphereUniforms, FOG_GLSL
+  sky.ts              Sky dome shader: 3-stop gradient, sun disc and glow, high cloud layer
+  volumetric.ts       3D cloud noise, CloudPass (raymarched clouds + depth-aware upsample), LightShaftPass
+  clouds.ts           Mesh cloud sea, wisps and billboard puffs (Low quality; the mesh sea also sits under the volumetrics)
+  mountains.ts        Distant ridge rings, granite pillar peaks with per-pixel granite shading
+  island.ts           Floating islands (grassy top, rocky root), heightAt / rimRadius, scatter helper
+  temple.ts           Temple on the summit terrace, instanced pines
+  bridge.ts           Arched stone footbridges with rails and lanterns
+  landmarks.ts        Lantern spire (pagoda), Halo Arch, crystals, ruins
+  waterfall.ts        Scrolling waterfall ribbons
+  world.ts            World layout: tour route, temple, peaks, islands, bridges, trees, falls, landmarks, groundAt
+
+src/mech/
+  mech.ts             The mech model, paints and animation (see section 7)
+  flight.ts           Arcade flight model, landing, collisions, bounds
+  trail.ts            Wing-tip ribbon trails
+
+src/ui/hud.ts         Compass, minimap, flight chart, landmark marker, toasts
+src/modes/ringRun.ts  Ring run (18 rings along the route) and timer formatting
+src/audio/audio.ts    Wind, engine, boost, ambient pads, chimes
+tools/shots.cjs       Headless screenshot and geometry check (section 6)
+```
+
+## 5. Rendering pipeline
+
+**Renderer** (`main.ts`)
+- `WebGLRenderer` with ACES filmic tone mapping and `PCFShadowMap` (three 0.187 removed `PCFSoftShadowMap`).
+- `THREE.Timer` replaces `Clock`.
+- Camera near 1, far 40000.
+
+**Fog**
+- The built-in `fog_fragment` chunk is patched to `1 - exp(-pow(depth*density, 1.35))`, the same curve as `FOG_GLSL`, so custom shaders and built-in materials match.
+
+**Shared uniforms**
+- `atmosphereUniforms` objects are spread into every custom material. Changing a value once (sky preset, time) updates all of them.
+
+**Post-processing chain** (Medium, High, Ultra)
+- The pass order is fixed:
+
+  ```
+  RenderPass -> CloudPass -> LightShaftPass -> UnrealBloomPass -> OutputPass
+  ```
+
+- The scene renders into a HalfFloat target with a **Float depth texture**.
+- `CloudPass` raymarches the clouds into a low-res buffer, then composites them over the scene with a bilateral (depth-weighted) upsample. That keeps the mech and peak silhouettes sharp.
+- The composite also writes a **visible-sky mask into alpha**. `LightShaftPass` uses that mask to blur sunlight through gaps.
+- Tone mapping and colour space happen in `OutputPass`. Custom shaders include `<tonemapping_fragment>` and `<colorspace_fragment>`, but these are no-ops while rendering into a render target.
+- The cloud composite replaces NaN or Inf scene pixels with black. Without that, bloom would smear one bad pixel across the whole frame.
+
+**Low quality**
+- Renders directly with `renderer.render`. No post-processing, no shadows. It uses the mesh cloud sea, wisps and puffs.
+
+**Quality levels** (`CLOUD_QUALITY` and `applyQuality` in `main.ts`)
+
+| Level | Cloud steps | Step growth | Cloud buffer scale | Shadows | Notes |
+| --- | --- | --- | --- | --- | --- |
+| low | none | | | off | mesh clouds, pixel ratio 0.7 |
+| medium | 56 | 0.024 | 0.5 | 1024 | |
+| high | 96 | 0.016 | 0.5 | 2048 | default on 8+ core desktops |
+| ultra | 128 | 0.011 | 0.75 | 4096 | |
+
+**Dynamic resolution**
+- Lowers `resolutionScale` when FPS stays low and raises it when FPS is over 58.
+- With post-processing on, only the composer's buffers shrink. The canvas keeps its size, because reallocating it mid-flight showed blank frames.
+
+**Volumetric clouds** (`volumetric.ts`)
+- **Noise:** a tiling 64³ RG8 texture generated on the CPU at load. R is Perlin-Worley (shape) and G is Worley fbm (detail erosion).
+- **Two layers:**
+  - Cloud sea: from y = −140 up to a top that rolls between about 110 and 340 m.
+  - Cumulus: 1100 to 2200 m, sparse.
+- **Lighting:**
+  - 5-step light march toward the sun.
+  - Henyey-Greenstein phase, a multi-scatter term and a powder term.
+  - Ambient sky light that darkens toward the bottom of each layer.
+  - Aerial perspective, and a fade beyond 15 km.
+- A **clear bubble** around the camera (18 to 150 m) keeps the mech visible inside clouds.
+- Step length grows with distance (`uMinStep`, `uStepK`). The jitter is static interleaved-gradient noise, with no temporal accumulation yet.
+
+**Cost**
+- On a mid-range RTX 40-series desktop, the full-resolution cloud pass cost about 5 ms. That was measured before the half-res buffer, with the canvas scaled down and the GPU likely at low clocks.
+- With the half-res buffer the pass is roughly 4x cheaper. Re-measure on real hardware whenever you change it.
+
+## 6. Checking your work
+
+**Headless screenshots**
+1. Build, then start `npx vite preview --port 4173`.
+2. Run `node tools/shots.cjs shots high`. It writes title, chase and two mech close-ups, and prints the mech's triangle count. It exits non-zero on page errors or bad vertices.
+3. Look at the images yourself. Typecheck passing says nothing about how the game looks.
+
+The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader with `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`.
+
+**Debug hooks:** `window.__mecha = { flight, world, rig, startFlight, state(), passes: { cloudPass, shaftPass, bloom }, camera, mech }`.
+- A/B a pass: `__mecha.passes.cloudPass.enabled = false`.
+- Pose the mech: set `__mecha.flight.position` and `.quaternion`, then press **P** (photo mode). That freezes the simulation, so every A/B shot shows the same frame.
+- Settings live in `localStorage['mecha-drive.settings.v2']`. Set `quality` and `sky` before load with `page.addInitScript`.
+
+**Performance on real GPUs**
+- Don't trust FPS from a background or hidden tab. Browsers throttle it to about 30 to 35 FPS, and dynamic resolution then shrinks the buffers.
+- Measure GPU time instead:
+  1. Wrap `window.requestAnimationFrame`.
+  2. Bracket each frame with `EXT_disjoint_timer_query_webgl2` (`TIME_ELAPSED_EXT`).
+  3. Compare with and without a pass.
+- The sandbox that built this could not reach the live site. Checks ran in the owner's desktop browser.
+
+## 7. The mech (`src/mech/mech.ts`)
+
+**Public API**, used by `main.ts`. Keep it stable:
+- `Mech`: `root`, `body`, `trailAnchors`, `setPaint(paint)`, `update(dt, MechState)`.
+- `PAINTS`: Seraph, Verdant Ronin, Ivory Lancer, Midnight Gold, Ember Hawk.
+- `MechState`: `{ throttle, boost, speed, rollRate, pitchRate, landed }`.
+
+**Frames**
+- Standing, `body` faces −Z with +Y up.
+- In flight, `body.rotation.x` is about −1.35 to −1.47. The back (+Z) then faces the sky and the head points forward.
+- The wings live in the body frame, in its back plane. In flight that plane is horizontal.
+
+**Design.** It matches the owner's reference sheets (ask the owner for them):
+- Slim pearl-white body with a navy chest edged in gold.
+- Large swept shoulder armour with gold-ringed joint discs.
+- Helmet with a V visor and tall swept antenna fins.
+- Thruster pack with a cyan core and three nozzles, plus calf thrusters.
+- Wings: a white arm and six long navy blades with gold edges. They hang folded when landed and fan open in flight.
+- Flight pose: legs trailing, knees bent, arms tucked.
+
+**Building blocks**
+- `plate(outline, depth, mat, bevel, { curve, curveAxis, pillow, coarse })`: extrudes a 2D outline. Curved or pillowed plates are tessellated (`TessellateModifier`), bent, and given creased normals (`mergeVertices` + `toCreasedNormals`). Zero normals are repaired, because they turn into NaN on the GPU.
+- `rimmed(...)`: a plate plus a thinner, slightly larger plate through its middle in gold. That is how every gold edge is made, and it shows from both sides.
+- `lathe(profile, mat)` and `thruster(parent, x, y, z, size, flameSize)` build turned parts and nozzles. `thruster` registers its flame for animation.
+- `box`, `strip` (glowing line from a to b), `at` (place and rotate), `mirror` (`scale.x *= s` for the left side).
+- `addPanelDetail(material, size, seam)` patches a material's shader with thin staggered panel seams. It runs on the primary and secondary paints.
+
+**Gotchas**
+- Rotations aren't mirrored by a negative scale on the same object. Put rotations on a child of the mirrored group, as the wings do (`mount` is scaled, `pivot` rotates).
+- Every `Mesh` casts shadows except flames.
+- About 82k triangles. Watch this if you add parts: shadows double the cost.
+
+**Animation** (`update`)
+- Flames scale with thrust.
+- Wing spread eases between folded, open and boost. Feather angles interpolate between per-feather `folded` and `open` values.
+- Body lean and bob.
+- Legs: the hip trails and the knee bends. Arms tuck.
+- When landed, the body rises 6.25 so the feet touch the ground.
+
+## 8. World layout (`src/world/world.ts`)
+
+Units are metres. Y is up and the start faces north (−Z).
+
+**Flight**
+- **Start:** (0, 430, 1500), heading north toward the temple.
+- **Tour route:** a closed Catmull-Rom loop through 14 points (`ROUTE_POINTS`). It is used by attract mode, autopilot and the ring run.
+- **Limits** (`flight.ts`):
+  - Cloud floor at y = 20, which pushes you up.
+  - Soft ceiling at 2600.
+  - Boundary at 9000 m from the origin, which turns you back.
+  - Landing works within 140 m of an island top. Press **L**.
+
+**Scenery**
+- **Temple summit:**
+  - A flat-topped granite peak at (0, −600), 620 m high, with 4 satellite pillars.
+  - The temple faces south, with the pagoda on its terrace and a waterfall off its west side.
+- **Bridged islands:** three small islands east of the temple, about 430 to 560 m out and 385 to 525 m high. Bridges link the temple to the first island and the islands to each other. They are placed by `placeNear` to clear the temple's satellites.
+- **Landmark islands:**
+  - Halo Arch: (−2400, 560, −2600), between two western islands.
+  - Crystal Shelf: (2600, −2200).
+  - Cascade Steps: three islands near (−2800, 750), with waterfalls.
+  - Sun Shrine: (2400, 1650).
+- **Random scenery** uses a fixed seed (1337):
+  - 15 peak clusters at 1400 to 8400 m.
+  - 24 scattered islands.
+  - Both avoid the route, the landmarks and each other.
+- **Background:** distant ridge rings at radius 13.5, 19 and 26 km.
+
+**Collision**
+- `groundAt` and `Peak.radiusAt` / `summitAt` drive landing and collision. Peaks push the mech out sideways, and island undersides block it.
+- **Bridges, the temple and landmarks have no collision.**
+
+**Changing the layout**
+- Adding islands before the random placement changes which random peaks and islands appear, because placement avoids existing islands.
+- Add new set pieces after the random placement, or check the result visually.
+
+## 9. Known gaps and good next steps
+
+1. **Mech fidelity.** It reads like the references from behind and above (the chase view), but it is still blocky from the front. The shoulders, chest and helmet are where the reference sheets have more curvature and layering. Lathe or curved-loft helpers would get closer than extrusions.
+2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
+3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
+4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
+5. **Mobile and low-end GPUs are untested on real devices.** Touch controls exist. Check that Low quality stays above 30 FPS.
+6. Possible additions the owner has shown interest in: stronger golden-hour mood (warmer key light, god rays through peaks), and more of the key-art composition (more bridges and terraces around the temple).
+
+## 10. Conventions
+
+- Keep `npm run typecheck` and `npm run build` green. Look at screenshots before you say something looks right.
+- Keep randomness seeded (`mulberry32`) so the world is the same for every player.
+- Prefer instancing (`InstancedMesh`) for anything repeated: trees, bridge parts, crystals, puffs.
+- New custom shaders should spread `atmosphereUniforms` and apply `FOG_GLSL`, so they follow the sky presets and fog.
+- Write commit messages that say what changed for the player and why. Don't commit `dist/` or `shots/`; both are ignored.

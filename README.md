@@ -2,7 +2,7 @@
 
 Fly a winged mech above a sea of clouds, between floating islands, through a giant stone halo and past a temple on a mountain peak. A 3D flight game that runs in the browser.
 
-**Play:** https://ecyzhi.github.io/mecha-drive/ (once GitHub Pages is switched on, see below)
+**Play:** https://ecyzhi.com/mecha-drive/
 
 ![Mecha Drive](public/cover.jpg)
 
@@ -64,14 +64,14 @@ npm run preview  # serves dist/
 
 The workflow in `.github/workflows/deploy.yml` builds the game and publishes `dist/` on every push to `main`.
 
-One-time setup: in the repository go to **Settings → Pages** and set **Source** to **GitHub Actions**.
+Pages is set to **Source: GitHub Actions**, and the `github-pages` environment allows deployments from `main`.
 
 ## Project layout
 
 ```
 src/
   core/    renderer helpers, input, camera rig, settings, noise
-  world/   sky, clouds, islands, landmarks, waterfalls, world layout
+  world/   sky, volumetric clouds, peaks, islands, temple, bridges, landmarks, waterfalls, world layout
   mech/    the mech model, flight model, wingtip trails
   audio/   synthesised sound and music
   ui/      HUD, compass and maps
@@ -79,3 +79,5 @@ src/
 ```
 
 The look is inspired by sea-of-clouds flight games; the world, mech, names and code here are original.
+
+Working on the code? Start with [AGENTS.md](AGENTS.md).
