@@ -50,7 +50,7 @@ src/core/
   noise.ts            mulberry32 RNG, value noise, fbm, small math helpers
 
 src/world/
-  atmosphere.ts       Sky presets (dawn "Morning", day "High sun", dusk "Golden hour"), shared atmosphereUniforms, FOG_GLSL
+  atmosphere.ts       Sky presets (dawn "Morning", day "Clear day" (default), dusk "Golden hour"), shared atmosphereUniforms, FOG_GLSL
   sky.ts              Sky dome shader: 3-stop gradient, sun disc and glow, high cloud layer
   volumetric.ts       3D cloud noise, CloudPass (raymarched clouds + depth-aware upsample), LightShaftPass
   clouds.ts           Mesh cloud sea, wisps and billboard puffs (Low quality; the mesh sea also sits under the volumetrics)
@@ -171,7 +171,8 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 - Large swept shoulder armour with gold-ringed joint discs.
 - Helmet with a V visor and tall swept antenna fins.
 - Thruster pack with a cyan core and three nozzles, plus calf thrusters.
-- Wings: a white arm and six long navy blades with gold edges. They hang folded when landed and fan open in flight.
+- Wings: a white arm and six long navy blades with gold edges, each wrapped in a cyan additive energy field. They hang folded when landed and fan open in flight.
+- Right-shoulder energy lance (points forward in flight), twin red-orange tail blades trailing from the backpack.
 - Flight pose: legs trailing, knees bent, arms tucked.
 
 **Building blocks**
@@ -184,7 +185,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 **Gotchas**
 - Rotations aren't mirrored by a negative scale on the same object. Put rotations on a child of the mirrored group, as the wings do (`mount` is scaled, `pivot` rotates).
 - Every `Mesh` casts shadows except flames.
-- About 82k triangles. Watch this if you add parts: shadows double the cost.
+- About 87k triangles. Watch this if you add parts: shadows double the cost.
 
 **Animation** (`update`)
 - Flames scale with thrust.

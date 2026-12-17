@@ -171,8 +171,8 @@ export function createWorld(seed = 1337): World {
 
   // --- Landmarks ---
   const spire = createLanternSpire();
-  spire.scale.setScalar(0.32);
-  spire.position.set(TEMPLE.x + 46, TEMPLE.h + 0.5, TEMPLE.z + 40);
+  spire.scale.setScalar(1.35);
+  spire.position.set(TEMPLE.x + 58, TEMPLE.h + 1.75, TEMPLE.z - 38);
   group.add(spire);
 
   const arch = createHaloArch(260);
@@ -204,7 +204,7 @@ export function createWorld(seed = 1337): World {
   const treePts: { p: THREE.Vector3; kind: number; s: number }[] = [];
   for (const isl of islands) {
     if (isl === crystal) continue;
-    const count = Math.round((isl.radius * isl.radius) / 1500);
+    const count = Math.round((isl.radius * isl.radius) / 1200);
     const pts = scatterOnIsland(isl, count, 0.88, isl.seed * 13);
     for (const p of pts) {
       const dc = Math.hypot(p.x - isl.x, p.z - isl.z);
@@ -239,8 +239,8 @@ export function createWorld(seed = 1337): World {
     mesh.receiveShadow = true;
     group.add(mesh);
   };
-  fill(coneMesh, cones, '#2f5a3a', '#4e7a3e');
-  fill(roundMesh, rounds, '#6f9a45', '#b5a24a');
+  fill(coneMesh, cones, '#2a6a3c', '#5c9c4c');
+  fill(roundMesh, rounds, '#5c9a3f', '#a6c95a');
   treePts.forEach((t, i) => {
     m.compose(t.p, q.identity(), sc.set(t.s, t.s, t.s));
     trunkMesh.setMatrixAt(i, m);

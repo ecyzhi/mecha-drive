@@ -14,7 +14,7 @@ export interface Paint {
 }
 
 export const PAINTS: Paint[] = [
-  { id: 'seraph', name: 'Seraph', primary: '#e8ebf0', secondary: '#22315c', trim: '#cfa14e', glow: '#5fe8ff', trail: '#7fd6ff' },
+  { id: 'seraph', name: 'Seraph', primary: '#f0f2f6', secondary: '#3a3fb0', trim: '#e6ac5a', glow: '#5fe8ff', trail: '#8fe4ff' },
   { id: 'ronin', name: 'Verdant Ronin', primary: '#e8ebe7', secondary: '#3f6b84', trim: '#e2782c', glow: '#62ff8f', trail: '#7dffa8' },
   { id: 'ivory', name: 'Ivory Lancer', primary: '#efe9dd', secondary: '#9e2229', trim: '#d6a54e', glow: '#4fd8ff', trail: '#ff5a48' },
   { id: 'midnight', name: 'Midnight Gold', primary: '#2a3144', secondary: '#151a26', trim: '#e2b45a', glow: '#ffae4a', trail: '#ffc46a' },
@@ -30,7 +30,7 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame';
+type MatKey = 'primary' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame' | 'energy' | 'tail';
 type P2 = [number, number];
 type V3 = [number, number, number];
 
@@ -141,6 +141,15 @@ export class Mech {
       frame: new THREE.MeshStandardMaterial({ color: '#262a33', metalness: 0.8, roughness: 0.4 }),
       glow: new THREE.MeshStandardMaterial({ color: '#5fe8ff', emissive: '#5fe8ff', emissiveIntensity: 2.6 }),
       flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
+      energy: new THREE.MeshBasicMaterial({
+        color: '#8fe9ff',
+        transparent: true,
+        opacity: 0.36,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      tail: new THREE.MeshStandardMaterial({ color: '#c23a1b', roughness: 0.35, metalness: 0.3, emissive: '#5c1404', emissiveIntensity: 0.5 }),
     };
     this.build();
     this.light = new THREE.PointLight('#7fd8ff', 30, 40, 2);
@@ -288,6 +297,8 @@ export class Mech {
     this.buildTorso(B);
     this.buildHead(B);
     this.buildBackpack(B);
+    this.buildLance(B);
+    this.buildTailBlades(B);
     for (const s of [-1, 1]) {
       this.buildShoulder(B, s);
       this.buildArm(B, s);
@@ -297,7 +308,7 @@ export class Mech {
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = mesh.material !== this.m.flame;
+      mesh.castShadow = mesh.material !== this.m.flame && mesh.material !== this.m.energy;
     });
   }
 
@@ -722,7 +733,114 @@ export class Mech {
     B.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.24, 24), this.m.glow), 0, 1.85, 1.365));
   }
 
-  /** A wing: a white arm on a gold hub and six long navy blades that fold down or fan open. */
+  /** A long energy lance carried at the right shoulder; it points forward in flight. */
+  private buildLance(B: THREE.Group) {
+    const g = new THREE.Group();
+    g.position.set(1.55, 1.75, 0.3);
+    g.rotation.set(-0.46, 0, -0.16);
+    B.add(g);
+    g.add(this.at(this.box(0.26, 2.4, 0.26, 'frame', 0.08), 0, 0.7, 0));
+    g.add(this.at(this.box(0.52, 0.28, 0.44, 'trim', 0.06), 0, 1.05, 0));
+    const guard = this.rimmed(
+      [
+        [-0.62, 0],
+        [0.62, 0],
+        [0.46, 0.24],
+        [-0.46, 0.24],
+      ],
+      0.16,
+      'secondary',
+      {},
+      0.04,
+    );
+    g.add(this.at(guard, 0, 1.32, 0));
+    // Navy blade with a gold edge, wrapped in a slightly larger cyan energy field.
+    const blade = this.rimmed(
+      [
+        [-0.34, 1.4],
+        [0.34, 1.4],
+        [0.44, 3.0],
+        [0.3, 5.0],
+        [0, 7.0],
+        [-0.3, 5.0],
+        [-0.44, 3.0],
+      ],
+      0.16,
+      'secondary',
+      { pillow: 0.15 },
+      0.06,
+    );
+    g.add(blade);
+    const glowBlade = this.plate(
+      [
+        [-0.46, 1.65],
+        [0.46, 1.65],
+        [0.56, 3.1],
+        [0.38, 5.2],
+        [0, 7.7],
+        [-0.38, 5.2],
+        [-0.56, 3.1],
+      ],
+      0.04,
+      'energy',
+      0,
+    );
+    glowBlade.position.z = 0.16;
+    g.add(glowBlade);
+    const glowBlade2 = glowBlade.clone();
+    glowBlade2.position.z = -0.16;
+    g.add(glowBlade2);
+    this.strip(g, [0, 1.7, 0.19], [0, 6.4, 0.19], 0.07);
+    // Two gold vanes flaring out behind the guard.
+    for (const t of [-1, 1]) {
+      const vane = this.rimmed(
+        [
+          [0, 0],
+          [0.5, 0.2],
+          [0.62, -0.45],
+          [0.2, -0.2],
+        ],
+        0.08,
+        'trim',
+        {},
+        0.03,
+        'secondary',
+      );
+      g.add(this.at(this.mirror(vane, t), 0.1 * t, 1.36, 0.02));
+    }
+  }
+
+  /** Two long red-orange tail blades trailing behind the backpack like ribbons. */
+  private buildTailBlades(B: THREE.Group) {
+    for (const s of [-1, 1]) {
+      const g = new THREE.Group();
+      g.position.set(s * 0.58, 1.1, 1.3);
+      g.rotation.set(0.2, 0, s * 0.2);
+      B.add(g);
+      const blade = this.rimmed(
+        [
+          [0, 0.12],
+          [0.18, 0],
+          [0.22, -1.3],
+          [0.14, -3.5],
+          [0.02, -5.8],
+          [-0.1, -3.5],
+          [-0.2, -1.3],
+          [-0.16, 0],
+        ],
+        0.1,
+        'tail',
+        { curve: 0.04 },
+        0.045,
+        'trim',
+      );
+      g.add(blade);
+      g.add(this.at(new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), this.m.glow), 0, -0.25, 0.08));
+      this.strip(g, [0, -0.4, 0.13], [0.02, -4.6, 0.13], 0.035);
+    }
+  }
+
+  /** A wing: a white arm on a gold hub and six long blade feathers with glowing edges. */
   private buildWing(B: THREE.Group, s: number) {
     const mount = new THREE.Group();
     mount.position.set(s * 0.55, 2.05, 1.3);
@@ -760,27 +878,46 @@ export class Mech {
       // Navy blade with a gold edge, and a white cover over its root.
       const blade = this.rimmed(
         [
-          [0, -0.2],
-          [L * 0.8, -0.3],
+          [0, -0.27],
+          [L * 0.8, -0.36],
           [L, 0],
-          [L * 0.82, 0.24],
-          [0, 0.18],
+          [L * 0.82, 0.3],
+          [0, 0.24],
         ],
-        0.09,
+        0.11,
         'secondary',
         { curve: 0.12, curveAxis: 'y' },
         0.07,
       );
       fp.add(blade);
+      // Cyan energy field hugging the blade and trailing slightly past its tip.
+      const energy = this.plate(
+        [
+          [-0.06, -0.14],
+          [L * 0.84, -0.2],
+          [L * 1.07, 0],
+          [L * 0.86, 0.18],
+          [-0.06, 0.13],
+        ],
+        0.04,
+        'energy',
+        0,
+      );
+      energy.position.z = 0.14;
+      fp.add(energy);
+      const energy2 = energy.clone();
+      energy2.position.z = -0.14;
+      fp.add(energy2);
+      this.strip(fp, [L * 0.12, 0.14, 0.16], [L * 0.86, 0.1, 0.16], 0.05);
       const cover = this.plate(
         [
-          [-0.1, -0.24],
-          [L * 0.28, -0.27],
+          [-0.1, -0.3],
+          [L * 0.28, -0.34],
           [L * 0.33, 0],
-          [L * 0.26, 0.23],
-          [-0.1, 0.22],
+          [L * 0.26, 0.29],
+          [-0.1, 0.27],
         ],
-        0.16,
+        0.18,
         'primary',
         0.03,
         { pillow: 0.2 },
@@ -794,7 +931,7 @@ export class Mech {
       }
       const t = i / (count - 1);
       // Angle below the arm: folded blades hang straight down the back, open ones fan out.
-      feathers.push({ pivot: fp, folded: 2.62 + t * 0.12, open: 2.0 - t * 1.15 });
+      feathers.push({ pivot: fp, folded: 2.62 + t * 0.12, open: 1.8 - t * 1.12 });
     }
     this.wings.push({ pivot, side: s, feathers });
   }
@@ -809,6 +946,7 @@ export class Mech {
     g.color.set(p.glow);
     g.emissive.set(p.glow);
     (this.m.flame as THREE.MeshBasicMaterial).color.set(p.glow).lerp(new THREE.Color('#ffffff'), 0.45);
+    (this.m.energy as THREE.MeshBasicMaterial).color.set(p.glow);
     this.light.color.set(p.glow);
   }
 
@@ -817,6 +955,7 @@ export class Mech {
     const k = (r: number) => Math.min(1, dt * r);
     const thrust = s.landed ? 0.05 : 0.25 + s.throttle * 0.75 + (s.boost ? 0.9 : 0);
     (this.m.flame as THREE.MeshBasicMaterial).opacity = 0.35 + thrust * 0.4;
+    (this.m.energy as THREE.MeshBasicMaterial).opacity = 0.24 + thrust * 0.16 + Math.sin(this.t * 3.1) * 0.03;
     for (const f of this.flames) {
       const flicker = 0.85 + Math.sin(this.t * 60 + f.mesh.id) * 0.08 + Math.random() * 0.1;
       const len = Math.max(0.02, thrust * flicker);

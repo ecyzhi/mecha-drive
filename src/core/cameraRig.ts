@@ -65,8 +65,8 @@ export class CameraRig {
     if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
     flatFwd.normalize();
 
-    let dist = 21;
-    let height = 3.5;
+    let dist = 22;
+    let height = 5.2;
     let lag = 6;
     if (this.mode === 'far') {
       dist = 55;

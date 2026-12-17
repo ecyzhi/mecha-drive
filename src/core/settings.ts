@@ -25,7 +25,7 @@ function defaultQuality(): Quality {
 export function loadSettings(): Settings {
   const defaults: Settings = {
     quality: defaultQuality(),
-    sky: 'dusk',
+    sky: 'day',
     invertPitch: false,
     assist: true,
     music: true,

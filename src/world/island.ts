@@ -19,12 +19,12 @@ export interface Island extends IslandSpec {
   rimRadius(angle: number): number;
 }
 
-const GRASS_A = new THREE.Color('#5f8f45');
-const GRASS_B = new THREE.Color('#8fb35a');
-const MOSS = new THREE.Color('#6d7d4a');
-const ROCK_TOP = new THREE.Color('#b59a7a');
-const ROCK_MID = new THREE.Color('#8a7566');
-const ROCK_LOW = new THREE.Color('#4c4656');
+const GRASS_A = new THREE.Color('#4c8a34');
+const GRASS_B = new THREE.Color('#9dc455');
+const MOSS = new THREE.Color('#5f8240');
+const ROCK_TOP = new THREE.Color('#a98e6c');
+const ROCK_MID = new THREE.Color('#7c6859');
+const ROCK_LOW = new THREE.Color('#484354');
 
 let rockMaterial: THREE.MeshStandardMaterial | null = null;
 export function getRockMaterial(): THREE.MeshStandardMaterial {
@@ -107,6 +107,9 @@ export function buildIsland(spec: IslandSpec): Island {
       col.copy(ROCK_TOP).lerp(ROCK_MID, smoothstep(0, 0.45, s)).lerp(ROCK_LOW, smoothstep(0.35, 1, s));
       col.multiplyScalar(0.85 + strata * 0.2);
       if (k === 0) col.lerp(MOSS, 0.6);
+      // Lush green vegetation clinging to the upper cliff faces.
+      const green = smoothstep(0.42, 0.72, noise2(a * 5 + seed, s * 8, seed + 13));
+      if (s < 0.4) col.lerp(GRASS_A, green * (1 - s / 0.4) * 0.85);
       colors.push(col.r, col.g, col.b);
     }
   }

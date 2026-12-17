@@ -32,43 +32,44 @@ float vnoise(vec2 p) {
 }
 float fbm(vec2 p) {
   float s = 0.0; float a = 0.5; mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
-  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = r * p * 2.02 + 7.3; a *= 0.5; }
+  for (int i = 0; i < 6; i++) { s += a * vnoise(p); p = r * p * 2.02 + 7.3; a *= 0.5; }
   return s;
 }
 
 void main() {
   vec3 dir = normalize(vWorldPos - cameraPosition);
   float h = dir.y;
-  // Three stops so warm horizons and blue zeniths meet in a soft neutral, not mauve.
+  // Deep blue overhead grading through a clear mid sky into a warm horizon.
   float up = clamp(h, 0.0, 1.0);
-  float lum = dot(mix(uHorizon, uZenith, 0.4), vec3(0.3, 0.5, 0.2));
-  vec3 mid = lum * vec3(0.98, 1.0, 1.04);
-  vec3 col = mix(mix(uHorizon, mid, smoothstep(0.0, 0.2, up)), uZenith, smoothstep(0.1, 0.8, up));
+  vec3 mid = mix(mix(uHorizon, uZenith, 0.45), uZenith, 0.25);
+  vec3 col = mix(mix(uHorizon, mid, smoothstep(0.0, 0.16, up)), uZenith, smoothstep(0.08, 0.72, up));
 
   // A warm band hugging the horizon, brightest toward the sun.
   float mu = dot(dir, uSunDir);
-  float band = exp(-abs(h) * 14.0);
-  col = mix(col, mix(uFogColor, uSunColor, 0.5 + 0.5 * max(mu, 0.0)), band * 0.35);
+  float band = exp(-abs(h) * 18.0);
+  col = mix(col, mix(uFogColor, uSunColor, 0.55 + 0.45 * max(mu, 0.0)), band * 0.4);
 
   // Below the horizon the sea of clouds takes over; fade to its shadow tone.
-  if (h < 0.0) col = mix(col, mix(uFogColor, uCloudShade, 0.35), smoothstep(0.0, -0.25, h));
+  if (h < 0.0) col = mix(col, mix(uFogColor, uCloudShade, 0.45), smoothstep(0.0, -0.25, h));
 
   // Sun glow and disc.
   float m = max(mu, 0.0);
-  col += uSunColor * (pow(m, 6.0) * 0.12 + pow(m, 60.0) * 0.45 + pow(m, 600.0) * 2.0);
-  col += uSunColor * smoothstep(0.99955, 0.9998, mu) * 30.0;
+  col += uSunColor * (pow(m, 6.0) * 0.1 + pow(m, 48.0) * 0.32 + pow(m, 500.0) * 1.5);
+  col += uSunColor * smoothstep(0.99955, 0.9998, mu) * 14.0;
 
   // A layer of sunlit clouds in the sky: project the view ray onto a high plane.
   if (h > 0.0) {
     vec2 uv = dir.xz / (h + 0.08) * 0.9 + vec2(uTime * 0.004, uTime * 0.0015);
     float c = fbm(uv * 1.4);
     float c2 = fbm(uv * 3.1 + 4.0);
-    float cover = smoothstep(0.56, 0.84, c * 0.75 + c2 * 0.35);
-    float thick = smoothstep(0.55, 0.95, c);
-    vec3 lit = mix(mix(uCloudShade, uHorizon, 0.35), uCloudLit, 0.6 + 0.4 * (1.0 - thick));
-    lit += uSunColor * pow(m, 4.0) * 0.6 * (1.0 - thick * 0.6);
-    float fadeH = smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.55, 0.95, h) * 0.6);
-    col = mix(col, lit, cover * fadeH * 0.85);
+    float cover = smoothstep(0.52, 0.82, c * 0.75 + c2 * 0.35);
+    float thick = smoothstep(0.52, 0.95, c);
+    vec3 lit = mix(mix(uCloudShade, uHorizon, 0.3), uCloudLit, 0.42 + 0.58 * (1.0 - thick));
+    lit += uSunColor * pow(m, 4.0) * 0.55 * (1.0 - thick * 0.6);
+    // Darker cloud bases away from the sun give the layer volume.
+    lit = mix(lit, mix(uCloudShade, uZenith, 0.3), smoothstep(0.7, 1.0, c2) * 0.35);
+    float fadeH = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.6, 0.98, h) * 0.55);
+    col = mix(col, lit, cover * fadeH * 0.9);
   }
 
   gl_FragColor = vec4(col, 1.0);

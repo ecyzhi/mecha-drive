@@ -44,7 +44,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #title {
   position: fixed; inset: 0; z-index: 20;
   display: flex; flex-direction: column; justify-content: center; padding: 0 8vw;
-  background: linear-gradient(90deg, rgba(12, 20, 36, 0.62) 0%, rgba(12, 20, 36, 0.18) 48%, transparent 70%);
+  background: linear-gradient(90deg, rgba(10, 18, 34, 0.72) 0%, rgba(10, 18, 34, 0.3) 50%, transparent 78%);
   animation: fadein 1.2s ease both;
 }
 @keyframes fadein { from { opacity: 0; } }

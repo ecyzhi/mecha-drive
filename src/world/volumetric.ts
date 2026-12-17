@@ -124,8 +124,8 @@ varying vec2 vUv;
 // cumulus high above the islands.
 const float SEA_BOT = -140.0;
 const float SEA_TOP = 340.0;
-const float CU_BOT = 1100.0;
-const float CU_TOP = 2200.0;
+const float CU_BOT = 1000.0;
+const float CU_TOP = 2700.0;
 const float MAX_DIST = 15000.0;
 
 float hash12(vec2 p) {
@@ -154,19 +154,19 @@ float density(vec3 p, bool cheap) {
     if (h >= 1.0) return 0.0;
     h = max(h, 0.0);
     layer = smoothstep(1.0, 0.35, h);
-    coverage = 0.66 + 0.24 * w;
-    scale = 1500.0;
-    dens = 0.03;
+    coverage = 0.64 + 0.26 * w;
+    scale = 1400.0;
+    dens = 0.026;
   } else {
     h = (p.y - CU_BOT) / (CU_TOP - CU_BOT);
     if (h <= 0.0 || h >= 1.0) return 0.0;
-    float w = weather(p.xz / 3000.0 + 31.0);
-    coverage = smoothstep(0.6, 0.88, w) * 0.85;
+    float w = weather(p.xz / 2600.0 + 31.0);
+    coverage = smoothstep(0.5, 0.8, w) * 0.92;
     if (coverage < 0.01) return 0.0;
     // Flat bases, rounded tops that shrink with height.
-    layer = smoothstep(0.0, 0.07, h) * smoothstep(1.0, 0.35, h);
-    scale = 1700.0;
-    dens = 0.014;
+    layer = smoothstep(0.0, 0.05, h) * smoothstep(1.0, 0.3, h);
+    scale = 1500.0;
+    dens = 0.017;
   }
   vec3 q = (p + wind) / scale;
   float n = texture(uNoise, q).r;
@@ -228,8 +228,8 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
       float powder = 1.0 - exp(-d * 60.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
       float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 330.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
-      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.3) * (0.28 + 0.8 * hl);
-      vec3 sun = uSunColor * uCloudLit * 3.8 * beer * phase * mix(0.55, 1.0, powder);
+      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.3), 0.18) * (0.24 + 0.7 * hl);
+      vec3 sun = uSunColor * uCloudLit * 3.1 * beer * phase * mix(0.42, 1.0, powder);
       vec3 col = ambient + sun;
       float st = exp(-d * stepLen);
       // Energy-conserving integration (Hillaire).

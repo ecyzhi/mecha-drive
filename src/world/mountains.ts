@@ -33,9 +33,10 @@ void main() {
   vec3 n = normalize(vNormalW);
   float diff = max(dot(n, uSunDir), 0.0);
   float sky = 0.5 + 0.5 * n.y;
-  vec3 col = uRock * (0.35 + 0.35 * sky) + uRockLit * uSunColor * diff * 0.9;
-  // Snow and light catching on the upper slopes
-  col = mix(col, vec3(0.92, 0.9, 0.88) * (0.5 + diff), smoothstep(0.78, 0.95, vH) * smoothstep(0.4, 0.8, n.y) * 0.7);
+  vec3 col = uRock * (0.42 + 0.4 * sky) + uRockLit * uSunColor * diff * 0.9;
+  // Sunlit green slopes, then snow on the very highest ridges.
+  col = mix(col, uRock * vec3(1.15, 1.45, 0.85), smoothstep(0.55, 0.2, vH) * 0.35);
+  col = mix(col, vec3(0.95, 0.93, 0.9) * (0.55 + diff), smoothstep(0.86, 0.98, vH) * smoothstep(0.5, 0.85, n.y) * 0.6);
   // Mist pooling at the foot of the mountains
   float mist = smoothstep(0.32, 0.0, vH);
   col = mix(col, mix(uCloudShade, uCloudLit, 0.6), mist * 0.85);
@@ -112,9 +113,9 @@ function buildRange(radius: number, height: number, seed: number, haze: number, 
 
 export function createDistantRanges(): THREE.Group {
   const g = new THREE.Group();
-  g.add(buildRange(26000, 4200, 3, 0.55, '#6d7390'));
-  g.add(buildRange(19000, 3000, 7, 0.32, '#5c5f72'));
-  g.add(buildRange(13500, 1900, 11, 0.12, '#4c4b55'));
+  g.add(buildRange(26000, 4400, 3, 0.46, '#5f7f8a'));
+  g.add(buildRange(19000, 3200, 7, 0.26, '#4f7566'));
+  g.add(buildRange(13500, 2000, 11, 0.06, '#45705a'));
   return g;
 }
 
@@ -133,9 +134,9 @@ export interface Peak {
   summitAt(x: number, z: number): number;
 }
 
-const GRANITE_LIT = new THREE.Color('#a9a59c');
-const GRANITE_DARK = new THREE.Color('#4a4b4f');
-const MOSS = new THREE.Color('#3f5a35');
+const GRANITE_LIT = new THREE.Color('#b3ada1');
+const GRANITE_DARK = new THREE.Color('#4b4b4f');
+const MOSS = new THREE.Color('#3f6e39');
 
 let peakMat: THREE.MeshStandardMaterial | null = null;
 
@@ -180,9 +181,11 @@ float gFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += 
   float grain = gNoise(vec2(gu * 0.8, vWPos.y * 0.8)) * 0.6 + gNoise(vec2(gu * 3.1, vWPos.y * 3.1)) * 0.4;
   vec3 rock = mix(uDark, uLit, clamp(0.15 + streak * 0.85, 0.0, 1.0));
   rock *= 0.86 + 0.26 * grain;
-  float ledge = smoothstep(0.3, 0.75, gn.y);
-  float mossMask = smoothstep(0.42, 0.62, gFbm(vec2(gu * 0.02 + 5.0, vWPos.y * 0.025)));
-  rock = mix(rock, uMoss * (0.75 + 0.5 * grain), ledge * mossMask);
+  float ledge = smoothstep(0.22, 0.7, gn.y);
+  float mossMask = smoothstep(0.36, 0.58, gFbm(vec2(gu * 0.02 + 5.0, vWPos.y * 0.025)));
+  // Vertical green streaks running down cracks in the cliff face.
+  float vine = smoothstep(0.55, 0.8, gFbm(vec2(gu * 0.09 + 2.0, vWPos.y * 0.004))) * 0.65;
+  rock = mix(rock, uMoss * (0.75 + 0.5 * grain), clamp(ledge * mossMask + vine, 0.0, 1.0));
   rock *= mix(0.5, 1.0, smoothstep(-150.0, 300.0, vWPos.y));
   diffuseColor.rgb = rock;`,
       );
@@ -283,9 +286,9 @@ export function createPeak(spec: PeakSpec): { group: THREE.Group; peaks: Peak[];
       },
     });
     // Pines clinging to ledges near the top
-    const n = Math.round(r / 6);
+    const n = Math.round(r / 4.5);
     for (let i = 0; i < n; i++) {
-      const t = 0.55 + rand() * 0.42;
+      const t = 0.52 + rand() * 0.45;
       const y = base + t * (h - base);
       const a = rand() * Math.PI * 2;
       const rr = profileR(y) * 1.12;

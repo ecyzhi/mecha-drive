@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../core/noise';
+import { createPagoda } from './temple';
 
 const stone = new THREE.MeshStandardMaterial({ color: '#d8cdbb', roughness: 0.85, flatShading: true });
 const darkStone = new THREE.MeshStandardMaterial({ color: '#8f8577', roughness: 0.9, flatShading: true });
@@ -27,47 +28,9 @@ function shadowed<T extends THREE.Object3D>(o: T): T {
   return o;
 }
 
-/** A tiered tower with lantern-lit eaves. Returns the group (origin at its base). */
+/** A tiered pagoda tower with lantern-lit glazed eaves. Returns the group (origin at its base). */
 export function createLanternSpire(): THREE.Group {
-  const g = new THREE.Group();
-  const tiers = 8;
-  let y = 0;
-  const lanternPositions: THREE.Vector3[] = [];
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(120, 140, 30, 8), darkStone));
-  y = 15;
-  for (let i = 0; i < tiers; i++) {
-    const r = 70 - i * 6.5;
-    const h = 46 - i * 2;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.82, r * 0.9, h, 8), i % 2 ? stone : lacquer);
-    body.position.y = y + h / 2;
-    g.add(body);
-    y += h;
-    const roof = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.75, r * 1.45, 14, 8, 1), darkStone);
-    roof.position.y = y + 7;
-    g.add(roof);
-    const trim = new THREE.Mesh(new THREE.TorusGeometry(r * 1.42, 1.6, 6, 8), gold);
-    trim.rotation.x = Math.PI / 2;
-    trim.rotation.z = Math.PI / 8;
-    trim.position.y = y + 1;
-    g.add(trim);
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
-      lanternPositions.push(new THREE.Vector3(Math.cos(a) * r * 1.42, y - 6, Math.sin(a) * r * 1.42));
-    }
-    y += 14;
-  }
-  const spire = new THREE.Mesh(new THREE.ConeGeometry(12, 140, 8), gold);
-  spire.position.y = y + 70;
-  g.add(spire);
-  const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(9, 2), glowGold);
-  orb.position.y = y + 150;
-  g.add(orb);
-
-  const lanterns = new THREE.InstancedMesh(new THREE.OctahedronGeometry(3.2, 0), glowGold, lanternPositions.length);
-  const m = new THREE.Matrix4();
-  lanternPositions.forEach((p, i) => lanterns.setMatrixAt(i, m.makeTranslation(p.x, p.y, p.z)));
-  g.add(lanterns);
-  return shadowed(g);
+  return createPagoda(9, 11);
 }
 
 /** A colossal standing stone ring with a faint energy membrane. */

@@ -22,7 +22,7 @@ const fs = require('fs');
     if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 300));
   });
   await page.addInitScript((q) => {
-    localStorage.setItem('mecha-drive.settings.v2', JSON.stringify({ quality: q, sky: 'dusk', music: false, assist: true, paint: 'seraph' }));
+    localStorage.setItem('mecha-drive.settings.v2', JSON.stringify({ quality: q, sky: 'day', music: false, assist: true, paint: 'seraph' }));
   }, quality);
   await page.goto(url, { waitUntil: 'load' });
   await page.waitForFunction(() => document.getElementById('loading')?.className === 'done', null, { timeout: 60000 });
