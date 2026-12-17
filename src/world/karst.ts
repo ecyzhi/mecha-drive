@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { fbm2, mulberry32, noise2, smoothstep } from '../core/noise';
 import type { Peak } from './mountains';
+import { atmosphereUniforms } from './atmosphere';
 
 /* ------------------------------------------------------------------ */
 /* Sandstone pillars: tall, sheer columns with layered ledges, vertical */
@@ -31,9 +32,11 @@ export interface Pillar {
   topAt(x: number, z: number): number;
   /** Radius of the summit rim at an angle. */
   rimRadius(a: number): number;
+  /** A point on the cliff face at an angle and height (world space). */
+  wallPoint(a: number, y: number): THREE.Vector3;
 }
 
-const BASE_Y = -240;
+const BASE_Y = -420;
 
 let pillarMat: THREE.MeshStandardMaterial | null = null;
 
@@ -67,8 +70,10 @@ export function getPillarMaterial(): THREE.MeshStandardMaterial {
   if (pillarMat) return pillarMat;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRockLit = { value: new THREE.Color('#c8b79c') };
-    sh.uniforms.uRockDark = { value: new THREE.Color('#6b6157') };
+    sh.uniforms.uRockLit = { value: new THREE.Color('#cdb491') };
+    sh.uniforms.uRockDark = { value: new THREE.Color('#695b4c') };
+    sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
+    sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
     sh.uniforms.uGreenLit = { value: new THREE.Color('#7f9c3e') };
     sh.uniforms.uGreenDark = { value: new THREE.Color('#2c4a24') };
     sh.vertexShader = sh.vertexShader
@@ -88,6 +93,8 @@ uniform vec3 uRockLit;
 uniform vec3 uRockDark;
 uniform vec3 uGreenLit;
 uniform vec3 uGreenDark;
+uniform vec3 uCloudLit;
+uniform vec3 uCloudShade;
 float kHeight;
 ${KARST_NOISE_GLSL}`,
       )
@@ -134,6 +141,16 @@ ${KARST_NOISE_GLSL}`,
   diffuseColor.rgb = col;
   kHeight = mix(rockH, leaf, cover);
 }`,
+      )
+      .replace(
+        '#include <fog_fragment>',
+        `{
+  // The cloud sea swallows the foot of every pillar.
+  float mist = smoothstep(200.0 + 90.0 * kFbm(vKPos.xz * 0.006 + vKPos.y * 0.004), -80.0, vKPos.y);
+  vec3 mc = mix(uCloudShade, uCloudLit, 0.35 + 0.4 * smoothstep(-40.0, 360.0, vKPos.y));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, mc, mist * mist * 0.95);
+}
+#include <fog_fragment>`,
       )
       .replace(
         '#include <normal_fragment_maps>',
@@ -210,7 +227,7 @@ export function createPillar(spec: PillarSpec): Pillar {
   };
   const mound = (r01: number, lx: number, lz: number) => {
     if (spec.flat) return 0;
-    return radius * 0.05 * (1 - r01 * r01) + (fbm2(lx * 0.012 + seed, lz * 0.012, 3, seed + 7) - 0.5) * radius * 0.08 * (1 - Math.pow(r01, 3));
+    return radius * 0.09 * (1 - r01 * r01) + (fbm2(lx * 0.012 + seed, lz * 0.012, 3, seed + 7) - 0.5) * radius * 0.08 * (1 - Math.pow(r01, 3));
   };
 
   const pos: number[] = [];
@@ -301,7 +318,12 @@ export function createPillar(spec: PillarSpec): Pillar {
       return topAt(px, pz);
     },
   };
-  return { spec, mesh, peak, topAt, rimRadius: (a: number) => radiusAtY(a, top - 0.01) };
+  const wallPoint = (a: number, y: number) => {
+    const lt = leanAt(y);
+    const r = radiusAtY(a, y);
+    return new THREE.Vector3(x + Math.cos(a) * r + leanX * lt, y, z + Math.sin(a) * r + leanZ * lt);
+  };
+  return { spec, mesh, peak, topAt, rimRadius: (a: number) => radiusAtY(a, top - 0.01), wallPoint };
 }
 
 /** Random points on a pillar's summit, away from the rim. */
@@ -321,6 +343,26 @@ export function scatterOnPillar(p: Pillar, spacing: number, seed: number, keepOu
     if (keepOut && keepOut(px, pz)) continue;
     const y = p.topAt(px, pz);
     if (y > -Infinity) out.push(new THREE.Vector3(px, y - 0.5, pz));
+  }
+  return out;
+}
+
+/** Shrubs and small trees clinging to the upper cliff faces and ledges. */
+export function cliffSpots(p: Pillar, seed: number): THREE.Vector3[] {
+  const rand = mulberry32(seed);
+  const r = p.spec.radius;
+  const n = Math.round(r * 0.9);
+  const out: THREE.Vector3[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = rand() * Math.PI * 2;
+    // Mostly just under the rim, thinning out further down.
+    const drop = 6 + Math.pow(rand(), 2.2) * Math.min(260, p.spec.top - 250);
+    const y = p.spec.top - drop;
+    const w = p.wallPoint(a, y);
+    // Tuck the trunk into the rock so the crown leans out from the face.
+    w.x -= Math.cos(a) * 2.5;
+    w.z -= Math.sin(a) * 2.5;
+    out.push(w);
   }
   return out;
 }
@@ -467,10 +509,11 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 700, viewD
   const e = new THREE.Euler();
   const sc = new THREE.Vector3();
   const c = new THREE.Color();
-  const broadLit = new THREE.Color('#8aa83f');
-  const broadDark = new THREE.Color('#3f6a2a');
-  const pineLit = new THREE.Color('#4f7a3a');
-  const pineDark = new THREE.Color('#1f4127');
+  const broadLit = new THREE.Color('#93b83a');
+  const broadDark = new THREE.Color('#2f5a1f');
+  const broadMid = new THREE.Color('#5f9433');
+  const pineLit = new THREE.Color('#3f7c3c');
+  const pineDark = new THREE.Color('#183b22');
   const autumn = new THREE.Color('#c4a24a');
   for (const list of buckets.values()) {
     for (const kind of [false, true]) {
@@ -491,7 +534,8 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 700, viewD
         mesh.setMatrixAt(i, m);
         if (kind) c.copy(pineDark).lerp(pineLit, rand());
         else {
-          c.copy(broadDark).lerp(broadLit, Math.pow(rand(), 0.8));
+          const k = rand();
+          c.copy(k < 0.5 ? broadDark : broadMid).lerp(k < 0.5 ? broadMid : broadLit, rand());
           if (rand() < 0.06) c.lerp(autumn, 0.6);
         }
         mesh.setColorAt(i, c);

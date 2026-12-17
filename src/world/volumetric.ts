@@ -156,8 +156,8 @@ float density(vec3 p, bool cheap) {
     h = max(h, 0.0);
     layer = smoothstep(1.0, 0.35, h);
     coverage = 0.6 + 0.3 * w;
-    scale = 1100.0;
-    dens = 0.03;
+    scale = 1500.0;
+    dens = 0.045;
   } else {
     h = (p.y - CU_BOT) / (CU_TOP - CU_BOT);
     if (h <= 0.0 || h >= 1.0) return 0.0;
@@ -225,7 +225,7 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
         ls *= 1.8;
       }
       // Beer with a cheap multiple-scattering term, plus the powder darkening on edges.
-      float beer = max(exp(-od), exp(-od * 0.25) * 0.35);
+      float beer = max(exp(-od), exp(-od * 0.25) * 0.22);
       float powder = 1.0 - exp(-d * 60.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
       float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 500.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);

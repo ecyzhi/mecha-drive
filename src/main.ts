@@ -92,7 +92,7 @@ sun.shadow.camera.far = 1600;
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
-const hemi = new THREE.HemisphereLight('#bcd6f0', '#5d6a62', 1.1);
+const hemi = new THREE.HemisphereLight('#bcd6f0', '#5d6a62', 0.75);
 scene.add(hemi);
 const sky = createSky();
 scene.add(sky);
@@ -133,7 +133,7 @@ function applyQuality(q: Quality) {
   const fancy = q !== 'low';
   bloom.enabled = fancy;
   bloom.strength = q === 'ultra' ? 0.55 : 0.4;
-  bloom.threshold = 1.25; // bright cloud tops should not haze the whole frame
+  bloom.threshold = 1.8; // bright cloud tops should not haze the whole frame
   cloudPass.enabled = fancy;
   shaftPass.enabled = fancy;
   cloudPass.setQuality(...CLOUD_QUALITY[q]);

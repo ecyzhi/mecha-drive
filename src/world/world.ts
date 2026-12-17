@@ -7,7 +7,7 @@ import { createClouds, type CloudSystem } from './clouds';
 import { createBridge } from './bridge';
 import { createDistantRanges, type Peak } from './mountains';
 import { createTemple } from './temple';
-import { createForest, createPillar, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
+import { cliffSpots, createForest, createPillar, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
 
 export interface Landmark {
   id: string;
@@ -250,14 +250,17 @@ export function createWorld(seed = 1337): World {
   // --- Forests on every summit and island top ---
   const spots: TreeSpot[] = [];
   const addSpots = (pts: THREE.Vector3[], big = 1) => {
-    for (const p of pts) spots.push({ p, s: (1.0 + rand() * 0.8) * big, conifer: rand() < 0.38 });
+    for (const p of pts) spots.push({ p, s: (0.7 + Math.pow(rand(), 1.4) * 1.3) * big, conifer: rand() < 0.38 });
   };
   const templeClear = (x: number, z: number) => {
     const dx = x - TEMPLE.x;
     const dz = z - TEMPLE.z;
     return Math.hypot(dx, dz) < 140 || (dz > 0 && Math.abs(dx) < 70);
   };
-  for (const p of pillars) addSpots(scatterOnPillar(p, 10.5, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
+  for (const p of pillars) {
+    addSpots(scatterOnPillar(p, 10, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
+    addSpots(cliffSpots(p, p.spec.seed * 17 + 3), 0.75);
+  }
   for (const isl of islands) {
     if (isl === crystal) continue;
     const pts = scatterOnIsland(isl, Math.round((isl.radius * isl.radius) / 140), 0.92, isl.seed * 13);
