@@ -65,8 +65,11 @@ function basePixelRatio(q: Quality) {
   return q === 'low' ? 0.7 : q === 'medium' ? 1 : q === 'high' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
 }
 function resize() {
-  const pr = basePixelRatio(settings.quality) * resolutionScale;
-  renderer.setPixelRatio(pr);
+  const base = basePixelRatio(settings.quality);
+  const pr = base * resolutionScale;
+  // With post-processing, dynamic resolution only shrinks the internal buffers, so the
+  // canvas itself is never reallocated mid-flight (which would flash a blank frame).
+  renderer.setPixelRatio(settings.quality === 'low' ? pr : base);
   renderer.setSize(innerWidth, innerHeight, false);
   composer.setPixelRatio(pr);
   composer.setSize(innerWidth, innerHeight);

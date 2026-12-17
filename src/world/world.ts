@@ -4,6 +4,7 @@ import { buildIsland, scatterOnIsland, type Island, type IslandSpec } from './is
 import { createWaterfall } from './waterfall';
 import { createCrystals, createHaloArch, createLanternSpire, createRuins } from './landmarks';
 import { createClouds, type CloudSystem } from './clouds';
+import { createBridge } from './bridge';
 import { createDistantRanges, createPeak, type Peak } from './mountains';
 import { createPines, createTemple } from './temple';
 
@@ -103,6 +104,48 @@ export function createWorld(seed = 1337): World {
   temple.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
   temple.rotation.y = Math.PI; // faces the start (south)
   group.add(temple);
+
+  // --- A chain of small islands east of the temple, linked to it by stone bridges ---
+  const satellitesClear = (x: number, z: number, r: number) =>
+    peaks.every((pk) => Math.hypot(pk.x - x, pk.z - z) > pk.radius * 0.85 + r + 30);
+  const placeNear = (x: number, z: number, r: number) => {
+    // Swing the spot around the temple until it clears the temple's satellite pillars.
+    let a = Math.atan2(z - TEMPLE.z, x - TEMPLE.x);
+    const d = Math.hypot(x - TEMPLE.x, z - TEMPLE.z);
+    for (let i = 0; i < 24 && !satellitesClear(TEMPLE.x + Math.cos(a) * d, TEMPLE.z + Math.sin(a) * d, r); i++) a += 0.12;
+    return { x: TEMPLE.x + Math.cos(a) * d, z: TEMPLE.z + Math.sin(a) * d };
+  };
+  const bridgeIslands: Island[] = [];
+  for (const [bx, by, bz, br, seed] of [
+    [430, 525, -520, 110, 61],
+    [560, 445, -210, 95, 62],
+    [390, 385, 70, 85, 63],
+  ] as const) {
+    const pos = placeNear(bx, bz, br);
+    bridgeIslands.push(addIsland({ x: pos.x, y: by, z: pos.z, radius: br, depth: br * 1.8, seed, hills: 0.4 }));
+  }
+  const rimPoint = (isl: Island, toward: THREE.Vector3) => {
+    const a = Math.atan2(toward.z - isl.z, toward.x - isl.x);
+    const rr = isl.rimRadius((a + Math.PI * 2) % (Math.PI * 2)) * 0.82;
+    const x = isl.x + Math.cos(a) * rr;
+    const z = isl.z + Math.sin(a) * rr;
+    const h = isl.heightAt(x, z);
+    return new THREE.Vector3(x, (h > -Infinity ? h : isl.y) + 0.3, z);
+  };
+  const templeTop = new THREE.Vector3(TEMPLE.x, TEMPLE.h, TEMPLE.z);
+  {
+    const first = bridgeIslands[0];
+    const dir = new THREE.Vector3(first.x - TEMPLE.x, 0, first.z - TEMPLE.z).normalize();
+    const edge = templePeak.peaks[0].radiusAt(TEMPLE.h - 2) * 0.95;
+    const templeEnd = templeTop.clone().addScaledVector(dir, edge);
+    group.add(createBridge(templeEnd, rimPoint(first, templeEnd)));
+  }
+  for (let i = 0; i + 1 < bridgeIslands.length; i++) {
+    const a = bridgeIslands[i];
+    const b = bridgeIslands[i + 1];
+    const pa = rimPoint(a, new THREE.Vector3(b.x, b.y, b.z));
+    group.add(createBridge(pa, rimPoint(b, pa), 11));
+  }
 
   // --- Scattered islands, kept clear of the tour route ---
   const reserved = [...islands.map((i) => ({ x: i.x, z: i.z, r: i.radius })), ...reservedPeaks];
@@ -222,6 +265,9 @@ export function createWorld(seed = 1337): World {
   addFalls(cascadeB, [2.0], 34);
   addFalls(cascadeC, [0.9], 24);
   addFalls(archWest, [5.5], 30);
+  addFalls(bridgeIslands[0], [0.6], 22);
+  addFalls(bridgeIslands[1], [0.2], 20);
+  addFalls(bridgeIslands[2], [1.2], 18);
   islands
     .filter((i) => i.radius > 150 && i.seed >= 100)
     .slice(0, 6)
