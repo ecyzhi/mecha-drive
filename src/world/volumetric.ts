@@ -123,8 +123,8 @@ varying vec2 vUv;
 // Two layers: a cloud sea whose rolling top rises into mounds, and sparse towering
 // cumulus high above the islands.
 const float SEA_BOT = -140.0;
-const float SEA_TOP = 340.0;
-const float CU_BOT = 1100.0;
+const float SEA_TOP = 560.0;
+const float CU_BOT = 950.0;
 const float CU_TOP = 2200.0;
 const float MAX_DIST = 15000.0;
 
@@ -148,20 +148,21 @@ float density(vec3 p, bool cheap) {
   float h, layer, coverage, scale, dens;
   if (p.y < (SEA_TOP + CU_BOT) * 0.5) {
     float w = weather(p.xz / 4200.0);
-    // The sea's top rolls between ~110 m and ~340 m.
-    float top = 110.0 + 230.0 * smoothstep(0.45, 0.95, w);
+    // The sea's top rolls between ~90 m and ~560 m: low valleys and heaped billows.
+    float w2 = vnoise(p.xz / 1300.0 + 17.0);
+    float top = 90.0 + 300.0 * smoothstep(0.4, 0.95, w) + 170.0 * smoothstep(0.55, 0.9, w2) * smoothstep(0.3, 0.6, w);
     h = (p.y - SEA_BOT) / (top - SEA_BOT);
     if (h >= 1.0) return 0.0;
     h = max(h, 0.0);
     layer = smoothstep(1.0, 0.35, h);
-    coverage = 0.66 + 0.24 * w;
-    scale = 1500.0;
+    coverage = 0.6 + 0.3 * w;
+    scale = 1100.0;
     dens = 0.03;
   } else {
     h = (p.y - CU_BOT) / (CU_TOP - CU_BOT);
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float w = weather(p.xz / 3000.0 + 31.0);
-    coverage = smoothstep(0.6, 0.88, w) * 0.85;
+    coverage = smoothstep(0.64, 0.92, w) * 0.85;
     if (coverage < 0.01) return 0.0;
     // Flat bases, rounded tops that shrink with height.
     layer = smoothstep(0.0, 0.07, h) * smoothstep(1.0, 0.35, h);
@@ -174,7 +175,7 @@ float density(vec3 p, bool cheap) {
   if (base <= 0.0) return 0.0;
   if (!cheap) {
     float detail = texture(uNoise, (p + wind * 1.6) / 300.0).g;
-    base = remap(base, detail * 0.35 * (1.0 - h * 0.3), 1.0, 0.0, 1.0);
+    base = remap(base, detail * 0.5 * (1.0 - h * 0.3), 1.0, 0.0, 1.0);
     // Keep a clear bubble around the camera so the mech never vanishes in a white-out.
     base *= smoothstep(18.0, 150.0, length(p - uCamPos));
   }
@@ -227,9 +228,9 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
       float beer = max(exp(-od), exp(-od * 0.25) * 0.35);
       float powder = 1.0 - exp(-d * 60.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
-      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 330.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
-      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.3) * (0.28 + 0.8 * hl);
-      vec3 sun = uSunColor * uCloudLit * 3.8 * beer * phase * mix(0.55, 1.0, powder);
+      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 500.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
+      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.25) * (0.12 + 0.72 * hl * hl);
+      vec3 sun = uSunColor * uCloudLit * 4.6 * beer * phase * mix(0.55, 1.0, powder);
       vec3 col = ambient + sun;
       float st = exp(-d * stepLen);
       // Energy-conserving integration (Hillaire).

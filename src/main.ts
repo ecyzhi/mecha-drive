@@ -17,6 +17,7 @@ import { Trail } from './mech/trail';
 import { AudioEngine } from './audio/audio';
 import { Hud } from './ui/hud';
 import { RingRun, formatTime } from './modes/ringRun';
+import { createGradePass } from './core/grade';
 
 // Make the built-in fog match the custom shaders' softer curve.
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
@@ -47,10 +48,13 @@ composer.addPass(new RenderPass(scene, camera));
 const cloudPass = new CloudPass(camera, createCloudNoise(64));
 composer.addPass(cloudPass);
 const shaftPass = new LightShaftPass(camera);
+shaftPass.strength = 0.9;
 composer.addPass(shaftPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+const grade = createGradePass();
+composer.addPass(grade);
 // Step budget, step growth with distance, and cloud buffer resolution per graphics level.
 const CLOUD_QUALITY: Record<Quality, [number, number, number]> = {
   low: [0, 0, 0.5],
@@ -668,7 +672,7 @@ function boot() {
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
-  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom }, camera, mech };
+  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom, grade }, camera, mech };
 }
 
 requestAnimationFrame(() => setTimeout(boot, 30));
