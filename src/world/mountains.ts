@@ -139,10 +139,61 @@ const MOSS = new THREE.Color('#3f5a35');
 
 let peakMat: THREE.MeshStandardMaterial | null = null;
 
+/**
+ * Granite shaded per pixel: vertical weathering streaks, fine grain, moss that only
+ * settles on ledges facing up, and darker rock low down where the cloud sea shades it.
+ */
+function createGraniteMaterial() {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uDark = { value: GRANITE_DARK.clone() };
+    sh.uniforms.uLit = { value: GRANITE_LIT.clone() };
+    sh.uniforms.uMoss = { value: MOSS.clone() };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nvarying vec3 vWNorm;')
+      .replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWNorm = normalize(mat3(modelMatrix) * objectNormal);',
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vWPos;
+varying vec3 vWNorm;
+uniform vec3 uDark;
+uniform vec3 uLit;
+uniform vec3 uMoss;
+float gHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float gNoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1, 0)), u.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), u.x), u.y);
+}
+float gFbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 4; i++) { s += a * gNoise(p); p = p * 2.03 + 11.7; a *= 0.5; } return s; }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  vec3 gn = normalize(vWNorm);
+  float gu = abs(gn.x) > abs(gn.z) ? vWPos.z : vWPos.x;
+  float streak = gFbm(vec2(gu * 0.05, vWPos.y * 0.0032));
+  float grain = gNoise(vec2(gu * 0.8, vWPos.y * 0.8)) * 0.6 + gNoise(vec2(gu * 3.1, vWPos.y * 3.1)) * 0.4;
+  vec3 rock = mix(uDark, uLit, clamp(0.15 + streak * 0.85, 0.0, 1.0));
+  rock *= 0.86 + 0.26 * grain;
+  float ledge = smoothstep(0.3, 0.75, gn.y);
+  float mossMask = smoothstep(0.42, 0.62, gFbm(vec2(gu * 0.02 + 5.0, vWPos.y * 0.025)));
+  rock = mix(rock, uMoss * (0.75 + 0.5 * grain), ledge * mossMask);
+  rock *= mix(0.5, 1.0, smoothstep(-150.0, 300.0, vWPos.y));
+  diffuseColor.rgb = rock;`,
+      );
+  };
+  return mat;
+}
+
 /** One craggy pillar; returns geometry in local space with its base at y = base. */
 function pillarGeometry(radius: number, height: number, base: number, seed: number, flatTop: number) {
-  const radial = 30;
-  const rows = 40;
+  const radial = 44;
+  const rows = 60;
   const pos: number[] = [];
   const col: number[] = [];
   const idx: number[] = [];
@@ -203,7 +254,7 @@ export interface PeakSpec {
 }
 
 export function createPeak(spec: PeakSpec): { group: THREE.Group; peaks: Peak[]; pinePoints: THREE.Vector3[] } {
-  if (!peakMat) peakMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, flatShading: true });
+  if (!peakMat) peakMat = createGraniteMaterial();
   const rand = mulberry32(spec.seed);
   const group = new THREE.Group();
   const peaks: Peak[] = [];
