@@ -65,16 +65,16 @@ export class CameraRig {
     if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
     flatFwd.normalize();
 
-    let dist = 21;
-    let height = 3.5;
+    let dist = 15;
+    let height = 2.6;
     let lag = 6;
     if (this.mode === 'far') {
       dist = 55;
       height = 16;
       lag = 4;
     } else if (this.mode === 'close') {
-      dist = 15;
-      height = 4;
+      dist = 10;
+      height = 2.4;
       lag = 9;
     }
     dist *= this.zoom;

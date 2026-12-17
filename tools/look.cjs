@@ -14,6 +14,10 @@ const VIEWS = [
   { name: 'cliffs-high', pos: [900, 900, 300], yaw: -0.5, pitch: -0.25 },
   { name: 'sun-side', pos: [200, 380, -100], yaw: 0.35, pitch: 0.0 },
   { name: 'low-cloudsea', pos: [-600, 180, 600], yaw: 0.6, pitch: 0.02 },
+  // Mech close-ups: camera zoom factor, orbit yaw and tilt in radians.
+  { name: 'mech-back', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.85, orbit: -0.2, tilt: 0.25 },
+  { name: 'mech-side', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.85, orbit: 1.2, tilt: 0.1 },
+  { name: 'mech-front', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.85, orbit: 2.75, tilt: -0.05 },
 ];
 
 (async () => {
@@ -85,6 +89,14 @@ const VIEWS = [
     await page.waitForTimeout(300);
     await page.keyboard.press('KeyP');
     await page.evaluate(() => (document.getElementById('photoBar').hidden = true));
+    if (v.zoom !== undefined) {
+      await page.evaluate((v) => {
+        const r = window.__mecha.rig;
+        r.zoom = v.zoom;
+        r.orbitYaw = v.orbit;
+        r.orbitPitch = v.tilt ?? 0;
+      }, v);
+    }
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${out}/${v.name}.png` });
     await page.keyboard.press('KeyP');
