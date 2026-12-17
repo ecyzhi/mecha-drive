@@ -11,6 +11,7 @@ Everything is generated in code: the mech, the islands, the clouds, the music an
 ## Features
 
 - Granite peaks and distant mountain ranges rising out of a billowing 3D cloud sea
+- Raymarched volumetric clouds (a rolling cloud sea and towering cumulus) with sun shafts, on Medium and above
 - Free flight over a hand-placed archipelago with five landmarks: Cloud Temple, Halo Arch, Crystal Shelf, Cascade Steps and Sun Shrine
 - Ring run: a timed course of 18 rings, with your best time saved
 - Autopilot tour and a flight chart that flies you to any landmark
@@ -45,7 +46,7 @@ Everything is generated in code: the mech, the islands, the clouds, the music an
 
 ## Tech stack
 
-- [Three.js](https://threejs.org/) (WebGL 2) with custom GLSL shaders for the sky, cloud sea, cloud puffs and waterfalls
+- [Three.js](https://threejs.org/) (WebGL 2) with custom GLSL shaders for the sky, volumetric clouds, light shafts, cloud puffs and waterfalls
 - [Vite](https://vite.dev/) + TypeScript
 - Web Audio API for wind, engine, boost, chimes and ambient music
 - Deployed to GitHub Pages by GitHub Actions

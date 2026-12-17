@@ -234,6 +234,8 @@ export interface CloudSystem {
   group: THREE.Group;
   update(camera: THREE.Camera): void;
   setPuffCount(n: number): void;
+  /** Volumetric clouds replace the wisps and puffs, and the mesh sea sinks below them. */
+  setVolumetric(on: boolean): void;
 }
 
 export function createClouds(puffPositions: THREE.Vector4[]): CloudSystem {
@@ -320,6 +322,11 @@ export function createClouds(puffPositions: THREE.Vector4[]): CloudSystem {
     },
     setPuffCount(count) {
       geo.instanceCount = Math.min(n, count);
+    },
+    setVolumetric(on) {
+      wisps.visible = !on;
+      puffs.visible = !on;
+      sea.position.y = on ? -280 : -150;
     },
   };
 }

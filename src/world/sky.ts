@@ -39,8 +39,11 @@ float fbm(vec2 p) {
 void main() {
   vec3 dir = normalize(vWorldPos - cameraPosition);
   float h = dir.y;
-  float up = pow(clamp(h, 0.0, 1.0), 0.26);
-  vec3 col = mix(uHorizon, uZenith, up);
+  // Three stops so warm horizons and blue zeniths meet in a soft neutral, not mauve.
+  float up = clamp(h, 0.0, 1.0);
+  float lum = dot(mix(uHorizon, uZenith, 0.4), vec3(0.3, 0.5, 0.2));
+  vec3 mid = lum * vec3(0.98, 1.0, 1.04);
+  vec3 col = mix(mix(uHorizon, mid, smoothstep(0.0, 0.2, up)), uZenith, smoothstep(0.1, 0.8, up));
 
   // A warm band hugging the horizon, brightest toward the sun.
   float mu = dot(dir, uSunDir);

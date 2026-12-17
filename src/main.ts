@@ -10,6 +10,7 @@ import { loadSettings, saveSettings, type Quality } from './core/settings';
 import { SKY_PRESETS, applyPresetToUniforms, atmosphereUniforms, sunDirection, type SkyPresetId } from './world/atmosphere';
 import { createSky } from './world/sky';
 import { createWorld, type Landmark } from './world/world';
+import { CloudPass, LightShaftPass, createCloudNoise } from './world/volumetric';
 import { Mech, PAINTS, type Paint } from './mech/mech';
 import { FlightModel } from './mech/flight';
 import { Trail } from './mech/trail';
@@ -36,11 +37,21 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 1, 40000);
 camera.position.set(0, 500, 1600);
 
-const composer = new EffectComposer(renderer);
+// HDR target with a float depth texture, so the cloud pass knows where the scene geometry is.
+const sceneRT = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
+  type: THREE.HalfFloatType,
+  depthTexture: new THREE.DepthTexture(innerWidth, innerHeight, THREE.FloatType),
+});
+const composer = new EffectComposer(renderer, sceneRT);
 composer.addPass(new RenderPass(scene, camera));
+const cloudPass = new CloudPass(camera, createCloudNoise(64));
+composer.addPass(cloudPass);
+const shaftPass = new LightShaftPass(camera);
+composer.addPass(shaftPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+const CLOUD_QUALITY: Record<Quality, [number, number]> = { low: [0, 0], medium: [64, 0.024], high: [96, 0.016], ultra: [140, 0.01] };
 
 let resolutionScale = 1;
 function basePixelRatio(q: Quality) {
@@ -106,8 +117,14 @@ function applyQuality(q: Quality) {
     sun.shadow.map?.dispose();
     sun.shadow.map = null;
   }
-  bloom.enabled = q !== 'low';
+  const fancy = q !== 'low';
+  bloom.enabled = fancy;
   bloom.strength = q === 'ultra' ? 0.55 : 0.4;
+  bloom.threshold = 1.25; // bright cloud tops should not haze the whole frame
+  cloudPass.enabled = fancy;
+  shaftPass.enabled = fancy;
+  cloudPass.setQuality(...CLOUD_QUALITY[q]);
+  world?.clouds.setVolumetric(fancy);
   world?.clouds.setPuffCount(q === 'low' ? 300 : q === 'medium' ? 600 : 100000);
   resize();
 }
@@ -469,7 +486,7 @@ const sunDir = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 
 function renderFrame() {
-  if (bloom.enabled) composer.render();
+  if (settings.quality !== 'low') composer.render();
   else renderer.render(scene, camera);
 }
 
@@ -642,7 +659,7 @@ function boot() {
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
-  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state };
+  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom }, camera };
 }
 
 requestAnimationFrame(() => setTimeout(boot, 30));
