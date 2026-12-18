@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sculta": "npx -y sculta-3d@0.4.7"
   },
   "dependencies": {
     "three": "^0.187.0"
