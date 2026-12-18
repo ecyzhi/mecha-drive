@@ -359,7 +359,7 @@ export class Mech {
     for (let i = 0; i <= N; i++) {
       const u = i / N;
       const w = lerp(root, tip, Math.pow(u, 0.8));
-      const fade = 1 - Math.pow(u, 6) * 0.6;
+      const fade = (1 - Math.pow(u, 6) * 0.6) * (1 + 0.3 * u);
       // The edge curves back slightly toward the tip.
       rows.forEach((v, j) => {
         pos.push(u * L * (1 - v * 0.06), -0.12 - v * w, 0);
@@ -470,6 +470,9 @@ export class Mech {
       0.015,
     );
     B.add(this.at(vTrim, 0, 1.78, -0.72, 0.1, 0, 0));
+    // Navy prow under the chest, edged in gold below, so the profile has depth.
+    B.add(this.at(this.shell(0.5, 0.6, 0.32, 'secondary', { n: 0.5, bottom: 0.5, bend: 0.1 }), 0, 0.95, -0.6));
+    B.add(this.at(this.shell(0.4, 0.04, 0.2, 'trim', { n: 0.5, seg: 12 }), 0, 0.68, -0.66));
     // Chest gem: a gold-ringed cyan core under the vents, the focal point from the front.
     B.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.045, 10, 28), this.m.trim), 0, 1.3, -0.7));
     B.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.14, 20), this.m.glow), 0, 1.3, -0.705, 0, Math.PI, 0));
@@ -617,6 +620,24 @@ export class Mech {
     // Domed pauldron over three thin curved plates stepping down and out: white, navy, white.
     side.add(this.at(this.shell(1.1, 0.75, 0.95, 'primary', { n: 0.55, top: 0.7, bottom: 0.6, bend: 0.2, shear: 0.25, topD: 1.25 }), 0.45, 0.15, 0));
     side.add(this.at(this.trimmed(0.5, 0.06, 0.5, 'secondary', { n: 0.5, seg: 14 }, 0.03), 0.45, 0.48, 0.26, 0, 0, -0.2));
+    // Swept fin rising back off the dome, and a small sensor disc on its front slope.
+    const domeFin = this.rimmed(
+      [
+        [0, 0],
+        [0.5, 0.1],
+        [0.75, 0.35],
+        [0.3, 0.12],
+      ],
+      0.08,
+      'primary',
+      {},
+      0.03,
+    );
+    side.add(this.at(domeFin, 0.55, 0.45, 0.2, 0, -Math.PI / 2, 0));
+    const sensor = new THREE.Group();
+    sensor.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 8, 24), this.m.trim), 0, 0, 0));
+    sensor.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.08, 16), this.m.glow), 0, 0, 0.005));
+    side.add(this.at(sensor, 0.5, 0.42, -0.32, -2.14, 0, 0));
     side.add(this.at(this.shell(0.08, 0.25, 0.9, 'secondary', { n: 0.6, seg: 14 }), 0.5, 0.55, 0, 0, 0, -0.25));
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
       const plate = this.rimmed(
@@ -693,9 +714,13 @@ export class Mech {
     elbow.add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 10), this.m.frame));
     elbow.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.5, 16), this.m.secondary), 0, 0, 0, 0, 0, Math.PI / 2));
     // Forearm: a tapered white gauntlet with a navy outer plate and a gold cuff.
-    elbow.add(this.at(this.shell(0.6, 1.35, 0.62, 'primary', { n: 0.55, top: 1.0, bottom: 0.78, bend: 0.06 }), 0, -0.78, -0.02));
+    elbow.add(this.at(this.shell(0.6, 1.35, 0.62, 'primary', { n: 0.55, top: 0.85, bottom: 1.1, bend: 0.06 }), 0, -0.78, -0.02));
+    // Navy inner panel with two cyan inserts.
+    elbow.add(this.at(this.shell(0.08, 0.9, 0.42, 'secondary', { n: 0.55, bottom: 0.8 }), -s * 0.31, -0.82, -0.02));
+    for (const y of [-0.6, -0.95]) elbow.add(this.at(this.shell(0.03, 0.1, 0.04, 'glow', { n: 0.5, seg: 8 }), -s * 0.355, y, -0.12));
     elbow.add(this.at(this.shell(0.2, 1.05, 0.5, 'secondary', { n: 0.55, bottom: 0.7 }), s * 0.26, -0.75, 0.02));
-    elbow.add(this.at(this.shell(0.58, 0.07, 0.6, 'trim', { n: 0.55, seg: 18 }), 0, -1.44, -0.02));
+    // Double gold cuff at the wrist.
+    for (const y of [-1.36, -1.46]) elbow.add(this.at(this.shell(0.66, 0.045, 0.68, 'trim', { n: 0.55, seg: 18 }), 0, y, -0.02));
     this.strip(elbow, [s * 0.36, -0.4, -0.1], [s * 0.33, -1.2, -0.1], 0.035);
     // Angled navy blade plate on the outside of the forearm, with a point past the elbow.
     const blade = this.rimmed(
@@ -843,9 +868,9 @@ export class Mech {
       // White side pods with gold intake slits.
       B.add(this.at(this.trimmed(0.42, 1.35, 0.78, 'primary', { n: 0.55, top: 0.85, bottom: 1.0, bend: 0.06 }, 0.035), s * 0.78, 1.32, 1.1));
       for (let i = 0; i < 3; i++) B.add(this.at(this.shell(0.04, 0.06, 0.4, 'trim', { n: 0.5, seg: 8 }), s * 1.0, 1.0 + i * 0.2, 1.1));
-      this.thruster(B, s * 0.52, 0.55, 1.2, 0.62, 0.55);
+      this.thruster(B, s * 0.52, 0.55, 1.4, 0.62, 0.55);
     }
-    this.thruster(B, 0, 0.45, 1.2, 0.82, 0.7);
+    this.thruster(B, 0, 0.45, 1.4, 0.82, 0.7);
     // The core: a navy dome, a gold ring and a bright cyan ring and centre.
     B.add(this.at(this.shell(0.78, 0.78, 0.3, 'secondary', { n: 0.7 }), 0, 1.6, 1.42));
     B.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 12, 40), this.m.trim), 0, 1.6, 1.56));
@@ -871,8 +896,24 @@ export class Mech {
     armHolder.add(arm);
     // The shell is built along y; lay it along +x and taper it toward the tip.
     arm.scale.set(1, 1, 1);
+    // Flattened into an airfoil so it reads as a wing bone, not a tube.
+    armHolder.scale.z = 0.55;
     pivot.add(this.at(armHolder, 1.5, 0.08, 0.04));
-    pivot.add(this.at(this.shell(0.9, 0.36, 0.34, 'matte', { n: 0.55 }), 3.05, 0.18, 0.04, 0, 0, 0.2));
+    const tipBlade = this.rimmed(
+      [
+        [0, 0.12],
+        [0.7, 0.1],
+        [1.1, 0],
+        [0.7, -0.08],
+        [0, -0.1],
+      ],
+      0.1,
+      'matte',
+      { pillow: 0.15 },
+      0.035,
+      'trimSoft',
+    );
+    pivot.add(this.at(tipBlade, 2.75, 0.16, 0.04, 0, 0, 0.2));
     this.strip(pivot, [0.35, 0.3, -0.2], [1.0, 0.33, -0.2], 0.04);
     this.strip(pivot, [0.4, 0.24, 0.2], [3.2, 0.34, 0.2], 0.04);
 
