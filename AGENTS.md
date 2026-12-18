@@ -198,7 +198,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 **Design.** It follows the owner's concept turnaround (ask the owner for it; see section 6):
 - About 10 m tall: small head, navy faceted chest with gold vents and a gold V collar, narrow dark waist, long legs.
 - Pearl-white armour plates over a dark frame, with gaps between plates.
-- Pauldrons: a rounded deltoid shell with a gold rim under a faceted wedge lofted outward from the collar that thickens over the shoulder and rises to a point, plus a spike pointing out from the rear top edge.
+- Pauldrons: a rounded deltoid shell with a gold rim under a faceted wedge lofted outward from the collar that rises to a point, plus a gold-edged fin swept up, out and back. They sit below the helmet so it shows in profile.
 - Narrow helmet with cyan eyes, a gold V antenna and white rods behind.
 - Thighs full at the top, a narrow knee with a dark joint disc, a calf that swells and then pinches at the ankle, pointed feet with a raised heel.
 - Back: a raised metal housing with a cyan ring core, a gold chevron and two thrusters.
