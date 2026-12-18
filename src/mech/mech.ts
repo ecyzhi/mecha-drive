@@ -159,7 +159,7 @@ export class Mech {
     const matte = new THREE.MeshStandardMaterial({ color: '#ebe4d6', roughness: 0.78, metalness: 0.05 });
     // Wing parts: long seams running along each feather instead of a tile grid.
     addPanelDetail(matte, 3, 0.35, 0.1);
-    const wingNavy = new THREE.MeshPhysicalMaterial({ color: '#1a2350', roughness: 0.45, metalness: 0.3, clearcoat: 0.12, clearcoatRoughness: 0.5 });
+    const wingNavy = new THREE.MeshPhysicalMaterial({ color: '#1a2350', roughness: 0.6, metalness: 0.3, clearcoat: 0.12, clearcoatRoughness: 0.5 });
     addPanelDetail(wingNavy, 3, 0.4, 0.1);
     this.m = {
       primary,
@@ -651,10 +651,28 @@ export class Mech {
     [
       [0.6, 0.7, 0.55, 0.06],
       [0.45, 0.55, 0.61, 0.18],
-    ].forEach(([w, d, y, z]) => {
+    ].forEach(([w, d, y, z], i) => {
       side.add(this.at(this.shell(w, 0.05, d, 'primary', { n: 0.5, seg: 14 }), 0.42, y, z, 0, 0, -0.2));
-      side.add(this.at(this.shell(w, 0.035, 0.05, 'trimSoft', { n: 0.5, seg: 10 }), 0.42, y, z - d / 2, 0, 0, -0.2));
+      // One gold line per shoulder: only the upper plate's edge is gold.
+      side.add(this.at(this.shell(w, 0.035, 0.05, i === 1 ? 'trimSoft' : 'secondary', { n: 0.5, seg: 10 }), 0.42, y, z - d / 2, 0, 0, -0.2));
     });
+    // Arrow-shaped shield over the dome top: in flight this face looks forward.
+    const shieldTilt = new THREE.Group();
+    const shieldPlate = this.plate(
+      [
+        [-0.32, -0.35],
+        [0.32, -0.35],
+        [0.36, 0.15],
+        [0, 0.45],
+        [-0.36, 0.15],
+      ],
+      0.06,
+      'primary',
+      0.02,
+      { pillow: 0.2 },
+    );
+    shieldTilt.add(this.at(shieldPlate, 0, 0, 0, -Math.PI / 2, 0, 0));
+    side.add(this.at(shieldTilt, 0.44, 0.67, 0.02, 0, 0, -0.2));
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
       const outline: P2[] = [
         [-0.1, 0.2],
