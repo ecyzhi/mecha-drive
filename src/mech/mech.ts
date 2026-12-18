@@ -29,7 +29,7 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame' | 'field';
+type MatKey = 'primary' | 'matte' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame' | 'field';
 type P2 = [number, number];
 type V3 = [number, number, number];
 
@@ -130,7 +130,7 @@ export class Mech {
   readonly body = new THREE.Group();
   readonly trailAnchors: THREE.Object3D[] = [];
   private readonly m: Record<MatKey, THREE.Material>;
-  private readonly nozzleMat = new THREE.MeshStandardMaterial({ color: '#3a3026', metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide });
+  private readonly nozzleMat = new THREE.MeshStandardMaterial({ color: '#2a2e38', metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide });
   private readonly flames: Flame[] = [];
   private readonly wings: { pivot: THREE.Group; side: number; feathers: Feather[] }[] = [];
   private readonly legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; side: number }[] = [];
@@ -153,10 +153,14 @@ export class Mech {
     const secondary = new THREE.MeshPhysicalMaterial({ color: '#1a2350', roughness: 0.45, metalness: 0.3, clearcoat: 0.12, clearcoatRoughness: 0.5 });
     addPanelDetail(primary, 1.6, 0.4);
     addPanelDetail(secondary, 0.65, 0.45);
+    // Matte pearl for the long wing arms, which otherwise catch the sun and bloom.
+    const matte = new THREE.MeshStandardMaterial({ color: '#ebe4d6', roughness: 0.78, metalness: 0.05 });
+    addPanelDetail(matte, 1.6, 0.4);
     this.m = {
       primary,
+      matte,
       secondary,
-      trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.38 }),
+      trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.5 }),
       frame: new THREE.MeshStandardMaterial({ color: '#262a33', metalness: 0.8, roughness: 0.4 }),
       glow: new THREE.MeshStandardMaterial({ color: '#5fe8ff', emissive: '#5fe8ff', emissiveIntensity: 2.2 }),
       flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -463,13 +467,40 @@ export class Mech {
 
     // Hip armour: white front skirts edged in gold, swept side skirts, navy codpiece.
     for (const s of [-1, 1]) {
-      const skirt = this.trimmed(0.56, 0.9, 0.2, 'primary', { n: 0.5, bottom: 0.6, bend: 0.12 }, 0.04);
-      B.add(this.at(skirt, s * 0.34, -0.86, -0.5, 0.2, -s * 0.22, s * 0.06));
-      const side = this.trimmed(0.95, 0.85, 0.2, 'primary', { n: 0.5, bottom: 0.55, shear: 0.18 }, 0.04);
+      const skirtHolder = new THREE.Group();
+      skirtHolder.scale.x = s;
+      const skirt = this.rimmed(
+        [
+          [-0.25, 0.3],
+          [0.25, 0.3],
+          [0.2, -0.3],
+          [0, -0.55],
+          [-0.2, -0.3],
+        ],
+        0.1,
+        'primary',
+        { curve: 0.1 },
+        0.035,
+      );
+      skirtHolder.add(this.at(skirt, 0, 0, 0, 0.2, -0.25, 0.06));
+      B.add(this.at(skirtHolder, s * 0.36, -0.78, -0.52));
+      const side = this.trimmed(0.95, 1.1, 0.2, 'primary', { n: 0.5, bottom: 0.55, shear: 0.18 }, 0.04);
       this.strip(B, [s * 0.93, -0.55, -0.2], [s * 0.93, -0.6, 0.3], 0.04);
       B.add(this.at(side, s * 0.78, -0.72, 0.08, 0, (s * Math.PI) / 2, -s * 0.1));
     }
-    B.add(this.at(this.shell(0.42, 0.7, 0.3, 'secondary', { n: 0.55, bottom: 0.35 }), 0, -0.86, -0.42));
+    B.add(this.at(this.shell(0.36, 0.5, 0.3, 'frame', { n: 0.55, bottom: 0.35 }), 0, -0.8, -0.38));
+    const cod = this.rimmed(
+      [
+        [-0.22, 0.25],
+        [0.22, 0.25],
+        [0, -0.38],
+      ],
+      0.14,
+      'secondary',
+      {},
+      0.03,
+    );
+    B.add(this.at(cod, 0, -0.78, -0.55, 0.12, 0, 0));
 
     // Back plate the thruster pack sits on.
     B.add(this.at(this.trimmed(1.6, 1.55, 0.36, 'primary', { n: 0.5, bottom: 0.62, bend: -0.12, flatBack: 0.4 }, 0.05), 0, 1.55, 0.66));
@@ -485,8 +516,21 @@ export class Mech {
     // Helmet shell, long front to back, narrowing to a beak over the visor.
     head.add(this.at(this.shell(0.6, 0.58, 0.86, 'primary', { n: 0.72, top: 0.82, topD: 1.0, bend: 0.25 }), 0, 0.58, 0.02));
     // White face plate set back under the brow, with a navy chin.
-    head.add(this.at(this.shell(0.5, 0.36, 0.4, 'primary', { n: 0.6, bottom: 0.55 }), 0, 0.42, -0.3));
-    head.add(this.at(this.shell(0.32, 0.2, 0.22, 'secondary', { n: 0.55, bottom: 0.45, seg: 16 }), 0, 0.24, -0.42));
+    head.add(this.at(this.shell(0.44, 0.32, 0.34, 'primary', { n: 0.6, bottom: 0.55 }), 0, 0.4, -0.26));
+    const beak = this.rimmed(
+      [
+        [-0.22, 0.1],
+        [0.22, 0.1],
+        [0.16, -0.12],
+        [0, -0.26],
+        [-0.16, -0.12],
+      ],
+      0.08,
+      'secondary',
+      {},
+      0.025,
+    );
+    head.add(this.at(beak, 0, 0.4, -0.44, 0.1, 0, 0));
     // A dark band behind the visor so the slit reads from a distance.
     head.add(this.at(this.shell(0.58, 0.15, 0.12, 'frame', { n: 0.5, seg: 16 }), 0, 0.53, -0.44));
     // The visor: one bright horizontal slit, slightly wrapped.
@@ -506,18 +550,21 @@ export class Mech {
     );
     head.add(this.at(brow, 0, 0.67, -0.47, -0.25, 0, 0));
     // Gold V-crest rising from the brow.
-    const crest = this.plate(
-      [
-        [-0.22, 0],
-        [0, 0.34],
-        [0.22, 0],
-        [0, 0.08],
-      ],
-      0.05,
-      'trim',
-      0.015,
-    );
-    head.add(this.at(crest, 0, 0.72, -0.5, -0.2, 0, 0));
+    for (const s of [-1, 1]) {
+      const blade = this.plate(
+        [
+          [-0.04, 0],
+          [0.04, 0],
+          [0.02, 0.45],
+          [-0.015, 0.42],
+        ],
+        0.03,
+        'trim',
+        0.012,
+      );
+      head.add(this.at(blade, s * 0.06, 0.7, -0.44, 0.5, 0, -s * 0.3));
+    }
+    head.add(this.at(this.shell(0.05, 0.07, 0.22, 'trim', { n: 0.6, seg: 10 }), 0, 0.72, -0.44));
     // A low central crest running back over the helmet.
     head.add(this.at(this.shell(0.07, 0.16, 0.8, 'trim', { n: 0.6, seg: 14, topD: 0.6 }), 0, 0.86, 0.06));
     for (const s of [-1, 1]) {
@@ -525,7 +572,7 @@ export class Mech {
       head.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 18), this.m.trim), s * 0.31, 0.5, 0.05, 0, 0, Math.PI / 2));
       head.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.07, 14), this.m.glow), s * 0.356, 0.5, 0.05, 0, (s * Math.PI) / 2, 0));
       // Navy cheek guards.
-      head.add(this.at(this.shell(0.1, 0.32, 0.4, 'secondary', { n: 0.55, bottom: 0.5, seg: 16 }), s * 0.27, 0.36, -0.12));
+      head.add(this.at(this.shell(0.1, 0.32, 0.4, 'secondary', { n: 0.55, bottom: 0.5, seg: 16 }), s * 0.27, 0.36, -0.14, 0, -s * 0.3, 0));
       // Long blade fins sweeping straight back from the temples, white edged in gold.
       const fin = this.rimmed(
         [
@@ -557,7 +604,8 @@ export class Mech {
     side.scale.x = s;
     sh.add(side);
     // Domed pauldron over three thin curved plates stepping down and out: white, navy, white.
-    side.add(this.at(this.trimmed(1.1, 0.75, 0.95, 'primary', { n: 0.55, bottom: 0.6, bend: 0.2 }, 0.05), 0.45, 0.15, 0));
+    side.add(this.at(this.shell(1.1, 0.75, 0.95, 'primary', { n: 0.55, bottom: 0.6, bend: 0.2, topD: 1.25 }), 0.45, 0.15, 0));
+    side.add(this.at(this.shell(0.08, 0.25, 0.9, 'secondary', { n: 0.6, seg: 14 }), 0.5, 0.55, 0, 0, 0, -0.25));
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
       const plate = this.rimmed(
         [
@@ -572,7 +620,7 @@ export class Mech {
         { pillow: 0.12 },
         0.035,
       );
-      side.add(this.at(plate, 0.28 + i * 0.08, -0.22 - i * 0.18, 0.02, 0, 0, -0.08 - i * 0.06));
+      side.add(this.at(plate, 0.3 + i * 0.06, -0.12 - i * 0.18, 0.02, 0, 0, -0.48 - i * 0.06));
     });
     // Three swept layers rising up and back, alternating white and navy.
     for (let i = 0; i < 3; i++) {
@@ -612,6 +660,21 @@ export class Mech {
     shoulder.add(this.at(this.shell(0.36, 1.1, 0.38, 'frame', { n: 0.6 }), 0, -0.6, 0));
     shoulder.add(this.at(this.shell(0.5, 0.78, 0.52, 'primary', { n: 0.55, bottom: 0.82 }), s * 0.02, -0.66, 0));
     shoulder.add(this.at(this.shell(0.54, 0.06, 0.56, 'trim', { n: 0.55, seg: 18 }), s * 0.02, -0.26, 0));
+    shoulder.add(this.at(this.shell(0.18, 0.7, 0.45, 'secondary', { n: 0.55, bottom: 0.7 }), s * 0.27, -0.66, 0));
+    // Pointed white guard on the outside of the elbow.
+    const guard = this.rimmed(
+      [
+        [0, 0.2],
+        [0.18, 0],
+        [0, -0.35],
+        [-0.18, 0],
+      ],
+      0.08,
+      'primary',
+      {},
+      0.03,
+    );
+    shoulder.add(this.at(guard, s * 0.3, -1.25, 0.05, 0, Math.PI / 2, 0));
     const elbow = new THREE.Group();
     elbow.position.set(0, -1.25, 0);
     shoulder.add(elbow);
@@ -642,12 +705,12 @@ export class Mech {
     // Hand.
     const hand = new THREE.Group();
     hand.position.set(0, -1.62, -0.02);
-    hand.scale.setScalar(1.05);
+    hand.scale.setScalar(1.25);
     elbow.add(hand);
     hand.add(this.shell(0.3, 0.34, 0.3, 'secondary', { n: 0.5, seg: 14 }));
     hand.add(this.at(this.shell(0.32, 0.07, 0.1, 'trim', { n: 0.5, seg: 12 }), 0, -0.14, -0.12));
-    for (let f = 0; f < 4; f++) hand.add(this.at(this.shell(0.07, 0.3, 0.08, 'frame', { n: 0.6, seg: 10 }), -0.11 + f * 0.075, -0.3, -0.06, 0.35));
-    hand.add(this.at(this.shell(0.08, 0.24, 0.09, 'frame', { n: 0.6, seg: 10 }), s * 0.18, -0.12, -0.12, 0.3, 0, -s * 0.5));
+    for (let f = 0; f < 4; f++) hand.add(this.at(this.shell(0.07, 0.3, 0.08, 'secondary', { n: 0.6, seg: 10 }), -0.11 + f * 0.075, -0.3, -0.06, 0.35));
+    hand.add(this.at(this.shell(0.08, 0.24, 0.09, 'secondary', { n: 0.6, seg: 10 }), s * 0.18, -0.12, -0.12, 0.3, 0, -s * 0.5));
     this.arms.push({ shoulder, elbow, side: s });
   }
 
@@ -789,14 +852,14 @@ export class Mech {
     pivot.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.3, 22), this.m.trim), 0, 0, 0, Math.PI / 2, 0, 0));
     pivot.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.34, 16), this.m.secondary), 0, 0, 0, Math.PI / 2, 0, 0));
     // Wing arm: a long tapered white shell with a gold edge and a cyan line.
-    const arm = this.trimmed(2.9, 0.42, 0.3, 'primary', { n: 0.5, top: 1, bottom: 1 }, 0.04);
+    const arm = this.trimmed(2.9, 0.42, 0.3, 'matte', { n: 0.5, top: 1, bottom: 1 }, 0.04);
     arm.rotation.z = Math.PI / 2;
     const armHolder = new THREE.Group();
     armHolder.add(arm);
     // The shell is built along y; lay it along +x and taper it toward the tip.
     arm.scale.set(1, 1, 1);
     pivot.add(this.at(armHolder, 1.5, 0.08, 0.04));
-    pivot.add(this.at(this.shell(0.9, 0.36, 0.34, 'primary', { n: 0.55 }), 3.05, 0.18, 0.04, 0, 0, 0.2));
+    pivot.add(this.at(this.shell(0.9, 0.36, 0.34, 'matte', { n: 0.55 }), 3.05, 0.18, 0.04, 0, 0, 0.2));
     this.strip(pivot, [0.35, 0.3, -0.2], [1.0, 0.33, -0.2], 0.04);
     this.strip(pivot, [0.4, 0.24, 0.2], [3.2, 0.34, 0.2], 0.04);
 
@@ -859,6 +922,7 @@ export class Mech {
 
   setPaint(p: Paint) {
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
+    (this.m.matte as THREE.MeshStandardMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
     const g = this.m.glow as THREE.MeshStandardMaterial;
@@ -890,7 +954,7 @@ export class Mech {
     const open = Math.min(1, sp);
     for (const w of this.wings) {
       // Raise the arm when folded; flex with pitch and roll in flight.
-      w.pivot.rotation.z = lerp(0.6, 0.5, open);
+      w.pivot.rotation.z = lerp(0.3, 0.5, open);
       const flex = -0.16 * open + s.pitchRate * 0.03 + w.side * s.rollRate * 0.05;
       w.pivot.rotation.y += (flex - w.pivot.rotation.y) * k(5);
       w.feathers.forEach((f, i) => {
@@ -901,7 +965,7 @@ export class Mech {
     const lean = s.landed ? 0 : -1.35 - sweep * 0.12 + s.pitchRate * 0.06;
     this.body.rotation.x += (lean - this.body.rotation.x) * k(3);
     // Counter-pitch the head in flight so the visor looks ahead instead of at the ground.
-    this.head.rotation.x = THREE.MathUtils.clamp(-this.body.rotation.x / 1.35, 0, 1.2) * 1.1;
+    this.head.rotation.x = THREE.MathUtils.clamp(-this.body.rotation.x / 1.35, 0, 1.2) * 1.1 - (s.landed ? 0.1 : 0);
     const bob = s.landed ? 0 : Math.sin(this.t * 1.7) * 0.08;
     this.body.position.y += ((s.landed ? 6.25 : 0) + bob - this.body.position.y) * k(3);
     for (const leg of this.legs) {
@@ -914,8 +978,8 @@ export class Mech {
     }
     for (const arm of this.arms) {
       arm.shoulder.rotation.x += ((s.landed ? 0.05 : 0.1 + sweep * 0.08) - arm.shoulder.rotation.x) * k(3);
-      arm.shoulder.rotation.z += ((s.landed ? arm.side * 0.2 : arm.side * 0.26) - arm.shoulder.rotation.z) * k(3);
-      arm.elbow.rotation.x += ((s.landed ? 0.3 : 0.22) - arm.elbow.rotation.x) * k(3);
+      arm.shoulder.rotation.z += ((s.landed ? arm.side * 0.24 : arm.side * 0.26) - arm.shoulder.rotation.z) * k(3);
+      arm.elbow.rotation.x += ((s.landed ? 0.42 : 0.22) - arm.elbow.rotation.x) * k(3);
     }
   }
 }
