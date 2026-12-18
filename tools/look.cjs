@@ -23,6 +23,8 @@ const VIEWS = [
   // Landed: press L above the ground and shoot the default landed camera (front three-quarter).
   { name: 'landed-temple', pos: [30, 760, -500], yaw: Math.PI, pitch: 0, land: true },
   { name: 'landed-island', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true },
+  { name: 'landed-front', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.5, orbit: 0.55, tilt: 0.05 },
+  { name: 'landed-side', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.5, orbit: -0.9, tilt: 0.05 },
 ];
 
 (async () => {
@@ -97,8 +99,18 @@ const VIEWS = [
     if (v.land) {
       await page.keyboard.press('KeyL');
       await page.waitForFunction(() => window.__mecha.flight.landed, null, { timeout: 20000 }).catch(() => problems.push('did not land: ' + v.name));
+      if (v.zoom !== undefined) {
+        await page.evaluate((v) => {
+          const r = window.__mecha.rig;
+          r.zoom = v.zoom;
+          r.orbitYaw = v.orbit;
+          r.orbitPitch = v.tilt ?? 0;
+          r.photo = true; // keep the orbit from easing back
+        }, v);
+      }
       await page.waitForTimeout(3500);
       await page.screenshot({ path: `${out}/${v.name}.png` });
+      await page.evaluate(() => (window.__mecha.rig.photo = false));
       await page.keyboard.press('KeyL');
       await page.waitForTimeout(300);
       continue;

@@ -81,13 +81,14 @@ export class CameraRig {
       height = 2.4;
       lag = 9;
     }
-    if (this.landed && !this.photo && this.mode !== 'far') {
+    if (this.landed && this.mode !== 'far') {
       dist = 21;
       height = 2;
       lag = 2.5;
     }
     dist *= this.zoom;
-    height *= Math.sqrt(this.zoom);
+    // Standing: keep the eye near chest height at any zoom, rather than looking up from the knees.
+    height = this.landed && this.mode !== 'far' ? 6 - 4 * Math.min(1, this.zoom - 0.4) : height * Math.sqrt(this.zoom);
 
     // A slight three-quarter angle shows off the mech's silhouette.
     let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0) + (this.mode === 'chase' || this.mode === 'close' ? 0.2 : 0);

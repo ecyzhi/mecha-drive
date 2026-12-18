@@ -419,6 +419,9 @@ export class Mech {
     // Abdomen plates.
     for (let i = 0; i < 2; i++) B.add(this.at(this.shell(0.62 - i * 0.06, 0.34, 0.3, 'secondary', { n: 0.55, bottom: 0.85, seg: 20 }), 0, 0.5 - i * 0.4, -0.34));
     this.strip(B, [0, 0.7, -0.5], [0, -0.1, -0.5], 0.04);
+    // Chest gem: a gold-ringed cyan core under the vents, the focal point from the front.
+    B.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.04, 10, 28), this.m.trim), 0, 1.25, -0.66));
+    B.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.12, 20), this.m.glow), 0, 1.25, -0.665, 0, Math.PI, 0));
 
     // Hip armour: white front skirts edged in gold, swept side skirts, navy codpiece.
     for (const s of [-1, 1]) {
@@ -436,7 +439,8 @@ export class Mech {
   /** A streamlined falcon helmet with a cyan visor slit and long fins sweeping back. */
   private buildHead(B: THREE.Group) {
     const head = new THREE.Group();
-    head.position.set(0, 2.62, -0.08);
+    head.position.set(0, 2.66, -0.1);
+    head.scale.setScalar(1.3);
     B.add(head);
     head.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.42, 14), this.m.frame), 0, 0.12, 0));
     // Helmet shell, long front to back, narrowing to a beak over the visor.
@@ -500,14 +504,14 @@ export class Mech {
     // Three stacked, angled pauldron plates: white, navy, white, each stepping down and out.
     const pA = this.rimmed(
       [
-        [-0.35, 0.35],
-        [0.5, 0.62],
-        [1.25, 0.55],
-        [1.35, 0.15],
+        [-0.25, 0.3],
+        [0.5, 0.46],
+        [1.2, 0.36],
+        [1.32, 0.05],
         [1.0, -0.2],
-        [-0.3, -0.15],
+        [-0.25, -0.15],
       ],
-      1.0,
+      0.82,
       'primary',
       { curve: 0.12 },
       0.05,
@@ -521,7 +525,7 @@ export class Mech {
         [0.9, -0.32],
         [-0.15, -0.2],
       ],
-      1.04,
+      0.88,
       'secondary',
       0.02,
     );
@@ -534,7 +538,7 @@ export class Mech {
         [0.75, -0.36],
         [-0.05, -0.2],
       ],
-      0.94,
+      0.76,
       'primary',
       {},
       0.04,
@@ -555,7 +559,8 @@ export class Mech {
         { pillow: 0.25, curve: 0.08 },
         0.04,
       );
-      side.add(this.at(layer, 0.25 + i * 0.05, 0.38 + i * 0.14, 0.15 + i * 0.2, -0.25 - i * 0.12, -0.18, 0.12));
+      layer.scale.setScalar(0.72);
+      side.add(this.at(layer, 0.3 + i * 0.05, 0.12 + i * 0.1, 0.15 + i * 0.18, -0.25 - i * 0.12, -0.18, 0.12));
     }
     // Joint disc ringed in gold on the back face, where the chase camera sees it.
     side.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.1, 28), this.m.secondary), 0.75, 0.05, 0.55, Math.PI / 2, 0, 0));
@@ -579,9 +584,26 @@ export class Mech {
     elbow.add(this.at(this.shell(0.2, 1.05, 0.5, 'secondary', { n: 0.55, bottom: 0.7 }), s * 0.26, -0.75, 0.02));
     elbow.add(this.at(this.shell(0.58, 0.07, 0.6, 'trim', { n: 0.55, seg: 18 }), 0, -1.44, -0.02));
     this.strip(elbow, [s * 0.36, -0.4, -0.1], [s * 0.33, -1.2, -0.1], 0.035);
+    // Angled navy blade plate on the outside of the forearm, with a point past the elbow.
+    const blade = this.rimmed(
+      [
+        [-0.45, 0.35],
+        [0.25, 0.1],
+        [0.34, -0.95],
+        [0.08, -1.42],
+        [-0.3, -1.15],
+        [-0.42, -0.1],
+      ],
+      0.08,
+      'secondary',
+      {},
+      0.035,
+    );
+    elbow.add(this.at(blade, s * 0.36, -0.12, 0.02, 0, Math.PI / 2, 0));
     // Hand.
     const hand = new THREE.Group();
-    hand.position.set(0, -1.66, -0.02);
+    hand.position.set(0, -1.62, -0.02);
+    hand.scale.setScalar(0.8);
     elbow.add(hand);
     hand.add(this.shell(0.3, 0.34, 0.3, 'frame', { n: 0.5, seg: 14 }));
     for (let f = 0; f < 4; f++) hand.add(this.at(this.shell(0.07, 0.3, 0.08, 'frame', { n: 0.6, seg: 10 }), -0.11 + f * 0.075, -0.3, -0.06, 0.35));
@@ -598,6 +620,21 @@ export class Mech {
     // Thigh: a long white shell, broad at the hip, with a navy inner panel.
     hip.add(this.at(this.trimmed(0.78, 1.95, 0.8, 'primary', { n: 0.55, top: 1.0, bottom: 0.78, bend: 0.03 }, 0.04), 0, -1.0, -0.06));
     hip.add(this.at(this.shell(0.16, 1.4, 0.6, 'secondary', { n: 0.55, bottom: 0.7 }), -s * 0.36, -1.05, 0.02));
+    // Navy front plate down the thigh, pointed at the knee.
+    const thighPlate = this.rimmed(
+      [
+        [-0.28, 0.65],
+        [0.28, 0.65],
+        [0.25, -0.4],
+        [0, -0.78],
+        [-0.25, -0.4],
+      ],
+      0.08,
+      'secondary',
+      { curve: 0.1 },
+      0.03,
+    );
+    hip.add(this.at(thighPlate, 0, -0.95, -0.47, 0.04, 0, 0));
 
     const knee = new THREE.Group();
     knee.position.set(0, -2.25, 0);
@@ -609,6 +646,22 @@ export class Mech {
     knee.add(this.at(this.shell(0.48, 2.0, 0.48, 'frame', { n: 0.6 }), 0, -1.15, 0.02));
     // Shin: long and flared toward the ankle like a greave.
     knee.add(this.at(this.trimmed(0.68, 2.05, 0.56, 'primary', { n: 0.45, top: 1.0, bottom: 0.55, bend: -0.04 }, 0.04), 0, -1.2, -0.14));
+    // Navy shin plate with a cyan slit, pointed at the bottom.
+    const shinPlate = this.rimmed(
+      [
+        [-0.24, 0.45],
+        [0.24, 0.45],
+        [0.2, -0.55],
+        [0, -0.8],
+        [-0.2, -0.55],
+      ],
+      0.08,
+      'secondary',
+      { curve: 0.1 },
+      0.03,
+    );
+    knee.add(this.at(shinPlate, 0, -0.85, -0.44, -0.02, 0, 0));
+    knee.add(this.at(this.shell(0.05, 0.4, 0.05, 'glow', { n: 0.5, seg: 10 }), 0, -0.8, -0.5));
     // Navy calf with the thruster.
     knee.add(this.at(this.shell(0.56, 1.6, 0.46, 'secondary', { n: 0.5, top: 1.0, bottom: 0.6, bend: -0.08 }), 0, -1.0, 0.26));
     knee.add(this.at(this.shell(0.2, 0.06, 0.05, 'glow', { n: 0.5, seg: 10 }), 0, -0.9, 0.5));
