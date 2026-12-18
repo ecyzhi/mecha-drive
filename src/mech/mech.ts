@@ -30,7 +30,7 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'secondary' | 'trim' | 'frame' | 'metal' | 'glow' | 'flame' | 'field';
+type MatKey = 'primary' | 'secondary' | 'wing' | 'trim' | 'frame' | 'metal' | 'glow' | 'flame' | 'field';
 type P2 = [number, number];
 
 interface PlateShape {
@@ -130,6 +130,8 @@ export class Mech {
       // Glossy pearl white with a soft clearcoat; kept low so backlit sun glints don't bloom.
       primary: new THREE.MeshPhysicalMaterial({ color: '#d3d6d9', roughness: 0.4, metalness: 0.05, clearcoat: 0.1, clearcoatRoughness: 0.4 }),
       secondary: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
+      // The wing blades share the navy but stay clean, without panel seams.
+      wing: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
       trim: new THREE.MeshStandardMaterial({ color: '#c9a052', metalness: 0.85, roughness: 0.38 }),
       frame: new THREE.MeshStandardMaterial({ color: '#2b2e35', metalness: 0.55, roughness: 0.45 }),
       metal: new THREE.MeshStandardMaterial({ color: '#8d939c', metalness: 0.85, roughness: 0.35 }),
@@ -600,10 +602,10 @@ export class Mech {
     M.add(elbow);
     elbow.add(this.joint(0.24, 0.5));
     const fore: Section[] = [
-      { y: -1.45, w: 0.48, d: 0.5, n: 3, x: 0.02 },
-      { y: -1.15, w: 0.64, d: 0.64, n: 3.2, x: 0.04 },
-      { y: -0.62, w: 0.76, d: 0.74, n: 3.6, x: 0.06, outer: 1.15 },
-      { y: -0.08, w: 0.6, d: 0.6, n: 3, x: 0.03 },
+      { y: -1.45, w: 0.44, d: 0.46, n: 2.8, x: 0.02 },
+      { y: -1.15, w: 0.58, d: 0.58, n: 3, x: 0.04 },
+      { y: -0.62, w: 0.66, d: 0.64, n: 3.2, x: 0.05, outer: 1.15 },
+      { y: -0.08, w: 0.5, d: 0.52, n: 2.8, x: 0.03 },
     ];
     elbow.add(this.loft(scaled(fore, 0.84), 'frame'));
     elbow.add(this.armourCut(arc(fore, [-1.4, -1.0, -0.5, -0.12], [-80, -84, -86, -80], [100, 104, 106, 100]), [-0.72]));
@@ -645,8 +647,6 @@ export class Mech {
     M.add(this.armourCut(arc(thigh, [-2.05, -1.5, -0.9, -0.55, -0.3, -0.1], [222, 210, 202, 198, 196, 196], [318, 330, 338, 340, 342, 342]), [-1.7]));
     M.add(this.armourCut(arc(thigh, [-1.85, -1.2, -0.55, -0.15], [-20, -18, -16, -14], [62, 70, 72, 70]), [-1.0]));
     M.add(this.armour(arc(thigh, [-2.0, -1.2, -0.55, -0.3, -0.1], [82, 84, 84, 84, 84], [176, 180, 182, 182, 182])));
-    // Gold seam sweeping down the outer front of the thigh.
-    this.surfaceLine(M, thigh, [[-0.35, 0.4], [-0.95, 0.32], [-1.55, 0.16], [-1.95, 0.1]], -1, 0.035);
     const knee = new THREE.Group();
     knee.position.set(0.02, -2.33, 0);
     M.add(knee);
@@ -752,8 +752,8 @@ export class Mech {
     const blades: Blade[] = [];
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 6.3, w: 1.6, z: 0.07, folded: 1.28, open: 0.5 },
-      { L: 5.4, w: 1.2, z: -0.07, folded: 1.45, open: 1.05 },
+      { L: 6.3, w: 1.6, z: 0.07, folded: 1.16, open: 0.5 },
+      { L: 5.4, w: 1.2, z: -0.07, folded: 1.32, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -773,7 +773,7 @@ export class Mech {
             [0, d.w / 2],
           ],
           0.08,
-          'secondary',
+          'wing',
           0.03,
         ),
       );
@@ -812,6 +812,7 @@ export class Mech {
   setPaint(p: Paint) {
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
+    (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
     const g = this.m.glow as THREE.MeshStandardMaterial;
     g.color.set(p.glow);
