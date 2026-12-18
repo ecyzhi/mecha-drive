@@ -82,7 +82,7 @@ export class CameraRig {
       lag = 9;
     }
     if (this.landed && this.mode !== 'far') {
-      dist = 21;
+      dist = 15;
       height = 2;
       lag = 2.5;
     }

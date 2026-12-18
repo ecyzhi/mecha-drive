@@ -23,6 +23,8 @@ export class FlightModel {
   landed = false;
   /** Gliding down to land after L was pressed. */
   approaching = false;
+  /** Heading (radians) to turn to while standing, e.g. to face the light; null when idle. */
+  faceHeading: number | null = null;
   pitchRate = 0;
   rollRate = 0;
   yawRate = 0;
@@ -66,7 +68,10 @@ export class FlightModel {
     if (this.landed) {
       this.speed = 0;
       // Turn on the spot while standing.
-      this.quaternion.premultiply(this.tmpQ.setFromAxisAngle(Y, -(input.roll + input.yaw) * dt * 1.2));
+      const turn = input.roll + input.yaw;
+      if (Math.abs(turn) > 0.05) this.faceHeading = null;
+      this.quaternion.premultiply(this.tmpQ.setFromAxisAngle(Y, -turn * dt * 1.2));
+      if (this.faceHeading !== null) this.quaternion.slerp(this.tmpQ.setFromAxisAngle(Y, -this.faceHeading), damp(2, dt));
       this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.3);
       // Take off on a deliberate input, not on a throttle that was already high when landing.
       if (input.pitch > 0.3 || input.boost || input.throttle > 0.5) this.takeOff();
@@ -124,6 +129,7 @@ export class FlightModel {
 
   takeOff() {
     if (!this.landed) return;
+    this.faceHeading = null;
     this.landed = false;
     this.speed = 55;
     this.throttle = Math.max(this.throttle, 0.6);

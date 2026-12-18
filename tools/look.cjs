@@ -23,8 +23,10 @@ const VIEWS = [
   // Landed: press L above the ground and shoot the default landed camera (front three-quarter).
   { name: 'landed-temple', pos: [30, 760, -500], yaw: Math.PI, pitch: 0, land: true },
   { name: 'landed-island', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true },
-  { name: 'landed-front', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.5, orbit: 0.55, tilt: 0.05 },
-  { name: 'landed-side', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.5, orbit: -0.9, tilt: 0.05 },
+  { name: 'stand-34', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.75, orbit: 0, tilt: 0.05 },
+  { name: 'stand-front', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.75, orbit: 0.55, tilt: 0.05 },
+  { name: 'stand-side', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.75, orbit: -1.05, tilt: 0.05 },
+  { name: 'stand-back', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true, zoom: 0.75, orbit: 2.6, tilt: 0.1 },
 ];
 
 (async () => {

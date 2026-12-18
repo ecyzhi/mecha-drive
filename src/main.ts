@@ -484,6 +484,9 @@ flight.onEvent = (e) => {
   } else if (e === 'landabort') {
     hud.toast('Landing aborted', '', 1.2);
   } else if (e === 'land') {
+    // Turn to face the sun so the landed camera, in front of the mech, sees it lit.
+    sunDirection(SKY_PRESETS[settings.sky], tmp);
+    flight.faceHeading = Math.atan2(tmp.x, -tmp.z);
     hud.toast('Landed', 'Drag to look around · L, Space or Shift to take off');
     audio.thud();
   } else if (e === 'takeoff') {
