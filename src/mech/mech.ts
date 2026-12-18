@@ -658,7 +658,8 @@ export class Mech {
     });
     // Arrow-shaped shield over the dome top: in flight this face looks forward.
     const shieldTilt = new THREE.Group();
-    const shieldPlate = this.plate(
+    // White arrow outlined in navy, so it reads against the white dome.
+    const shieldPlate = this.rimmed(
       [
         [-0.32, -0.35],
         [0.32, -0.35],
@@ -666,13 +667,15 @@ export class Mech {
         [0, 0.45],
         [-0.36, 0.15],
       ],
-      0.06,
+      0.1,
       'primary',
-      0.02,
-      { pillow: 0.2 },
+      // Edges droop to hug the dome, so no rim stands proud of it when standing.
+      { pillow: 0.2, curve: -1.1 },
+      0.07,
+      'secondary',
     );
     shieldTilt.add(this.at(shieldPlate, 0, 0, 0, -Math.PI / 2, 0, 0));
-    side.add(this.at(shieldTilt, 0.44, 0.67, 0.02, 0, 0, -0.2));
+    side.add(this.at(shieldTilt, 0.44, 0.7, 0.04, 0, 0, -0.2));
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
       const outline: P2[] = [
         [-0.1, 0.2],
