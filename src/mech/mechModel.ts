@@ -15,12 +15,14 @@ type V3 = [number, number, number];
 
 /** Joints in source-mesh units, for the +x side (the other side is mirrored). */
 const J = {
-  hip: [0.07, 0.015, 0.012] as V3,
-  knee: [0.083, -0.155, 0.004] as V3,
-  ankle: [0.118, -0.395, -0.02] as V3,
-  shoulder: [0.145, 0.262, -0.005] as V3,
-  elbow: [0.15, 0.172, 0.0] as V3,
-  neck: [0, 0.372, -0.008] as V3,
+  hip: [0.076, 0.0, 0.045] as V3,
+  knee: [0.093, -0.14, 0.04] as V3,
+  ankle: [0.12, -0.39, 0.0] as V3,
+  toe: [0.13, -0.475, 0.13] as V3,
+  shoulder: [0.152, 0.262, 0.02] as V3,
+  elbow: [0.163, 0.15, 0.02] as V3,
+  hand: [0.18, -0.06, 0.03] as V3,
+  neck: [0, 0.37, 0.04] as V3,
 };
 
 export type BoneName = 'torso' | 'head' | 'shoulder' | 'elbow' | 'hip' | 'knee' | 'foot';
@@ -71,22 +73,24 @@ export async function loadMechModel(url: string, height: number, lift: number): 
   // Segments the vertices are weighted to, in source-mesh units (x mirrored for side −1).
   // The mesh's +x is body −x, so side s in body space is source x sign −s.
   const segs: Seg[] = [
-    { bone: 0, a: [0, -0.03, 0.0], b: [0, 0.35, -0.01], r: 0.105 },
-    { bone: 1, a: [0, 0.4, 0.0], b: [0, 0.48, -0.01], r: 0.055 },
+    { bone: 0, a: [0, -0.03, 0.05], b: [0, 0.34, 0.0], r: 0.11 },
+    // The backpack.
+    { bone: 0, a: [0, 0.3, -0.1], b: [0, 0.12, -0.06], r: 0.07 },
+    { bone: 1, a: [0, 0.4, 0.04], b: [0, 0.48, 0.03], r: 0.06 },
   ];
   for (const s of sides) {
     const m = -s;
     const x = (v: V3): V3 => [v[0] * m, v[1], v[2]];
     segs.push(
       // Pauldrons ride with the torso.
-      { bone: 0, a: x([0.05, 0.31, 0]), b: x([0.21, 0.34, 0]), r: 0.065 },
-      // Hip skirt flaps stay with the pelvis.
-      { bone: 0, a: x([0.075, 0.04, 0]), b: x([0.1, -0.03, 0]), r: 0.03 },
-      { bone: bi(`shoulder${s}`), a: x([0.145, 0.25, 0]), b: x(J.elbow), r: 0.036 },
-      { bone: bi(`elbow${s}`), a: x(J.elbow), b: x([0.166, -0.07, 0.005]), r: 0.036 },
-      { bone: bi(`hip${s}`), a: x(J.hip), b: x(J.knee), r: 0.042 },
-      { bone: bi(`knee${s}`), a: x(J.knee), b: x(J.ankle), r: 0.038 },
-      { bone: bi(`foot${s}`), a: x(J.ankle), b: x([0.125, -0.475, 0.09]), r: 0.036 },
+      { bone: 0, a: x([0.06, 0.31, 0.0]), b: x([0.225, 0.34, 0.0]), r: 0.07 },
+      // Hip armour (tassets) stays with the pelvis.
+      { bone: 0, a: x([0.08, 0.04, 0.05]), b: x([0.11, -0.02, 0.05]), r: 0.03 },
+      { bone: bi(`shoulder${s}`), a: x([J.shoulder[0], 0.24, J.shoulder[2]]), b: x(J.elbow), r: 0.04 },
+      { bone: bi(`elbow${s}`), a: x(J.elbow), b: x(J.hand), r: 0.04 },
+      { bone: bi(`hip${s}`), a: x(J.hip), b: x(J.knee), r: 0.045 },
+      { bone: bi(`knee${s}`), a: x(J.knee), b: x(J.ankle), r: 0.042 },
+      { bone: bi(`foot${s}`), a: x(J.ankle), b: x(J.toe), r: 0.04 },
     );
   }
 
@@ -158,7 +162,7 @@ export async function loadMechModel(url: string, height: number, lift: number): 
   const material = srcMat.clone();
   material.side = THREE.FrontSide;
   material.emissive.set('#22d8f0');
-  material.emissiveIntensity = 1.6;
+  material.emissiveIntensity = 0.8;
   material.envMapIntensity = 1.25;
   // Livery: recolour the sculpted white, navy and gold by how far each texel is from the default
   // Seraph colours, so the paint menu still works on the textured body.

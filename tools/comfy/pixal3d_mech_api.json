@@ -1059,7 +1059,7 @@
  },
  "364": {
   "inputs": {
-   "image": "mech-4view-sheet.png"
+   "image": "mech-4view-sheet-v3.png"
   },
   "class_type": "LoadImage",
   "_meta": {
@@ -1068,7 +1068,7 @@
  },
  "372": {
   "inputs": {
-   "filename_prefix": "3d/mecha-drive/mech_game",
+   "filename_prefix": "3d/mecha-drive/mech_game_v3",
    "viewport_state": "",
    "width": 1024,
    "height": 1024,
