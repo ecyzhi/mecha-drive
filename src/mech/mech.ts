@@ -413,6 +413,10 @@ export class Mech {
       { y: 8.62, w: 1.0, d: 0.7, n: 3, z: -0.04 },
     ];
     T.add(this.facet(this.loft(chest, 'secondary', { radial: 8 })));
+    // Gunmetal abdominal plates under the chest.
+    for (const [y, w] of [[6.62, 0.78], [6.42, 0.68]]) {
+      T.add(this.at(this.plate([[-w / 2, 0.09], [w / 2, 0.09], [w / 2 - 0.06, -0.09], [-w / 2 + 0.06, -0.09]], 0.12, 'metal', 0.02, { pillow: 0.3 }), 0, y, -0.5, 0.1));
+    }
     // The chest's lower edge runs down to a point over the waist: a navy keel with a gold rim.
     T.add(this.at(this.rimmed([[-0.62, 0.22], [0.62, 0.22], [0.3, -0.12], [0, -0.48], [-0.3, -0.12]], 0.18, 'secondary', { pillow: 0.3 }, 0.03), 0, 6.92, -0.52, 0.18));
     // Gold collar ring and a gold V running from the collar down the keel.
@@ -466,10 +470,11 @@ export class Mech {
       const M = this.mirror(T, s);
       const skirt = this.rimmed(
         [
-          [-0.44, 0.4],
-          [0.44, 0.4],
-          [0.4, -0.95],
-          [-0.34, -1.1],
+          [-0.5, 0.45],
+          [0.5, 0.45],
+          [0.46, -0.9],
+          [0.1, -1.25],
+          [-0.42, -1.05],
         ],
         0.12,
         'primary',
@@ -478,7 +483,7 @@ export class Mech {
       );
       const hold = new THREE.Group();
       hold.add(this.at(skirt, 0, 0, 0, 0, Math.PI / 2, 0));
-      M.add(this.at(hold, 1.02, 5.72, 0.02, 0, 0, 0.26));
+      M.add(this.at(hold, 1.04, 5.78, 0.0, 0, 0, 0.34));
     }
     // Rear skirt.
     for (const s of [-1, 1]) {
@@ -629,6 +634,8 @@ export class Mech {
     elbow.add(this.loft(scaled(fore, 0.84), 'frame'));
     elbow.add(this.armour(arc(fore, [-1.4, -1.2, -0.62, -0.12], [-84, -86, -86, -84], [100, 104, 106, 100])));
     elbow.add(this.armour(arc(fore, [-1.3, -1.2, -0.62, -0.18], [96, 96, 96, 98], [282, 282, 282, 280])));
+    // Gold band round the wrist end of the guard.
+    elbow.add(this.band(fore, 0.12, 0.32, 0.05));
     // Small dark-grey hand: a palm, four curled fingers and a thumb.
     const hand = new THREE.Group();
     hand.position.set(0.02, -1.5, 0);
