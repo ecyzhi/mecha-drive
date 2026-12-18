@@ -853,7 +853,7 @@ export class Mech {
       w.pivot.rotation.y += (flex - w.pivot.rotation.y) * k(5);
       w.blades.forEach((b, i) => {
         b.pivot.rotation.z = -(lerp(b.folded, b.open, sp) + Math.sin(this.t * 1.6 + i * 0.7) * 0.012 * open);
-        b.twist.rotation.x = lerp(0.5, 0, open);
+        b.twist.rotation.x = lerp(0.75, 0, open);
       });
     }
 
