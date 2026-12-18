@@ -23,6 +23,10 @@ export class CameraRig {
   private zoom = 1;
   private readonly pos = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
+  // Camera and aim point relative to the mech, smoothed in the mech's frame of motion so the
+  // camera doesn't fall further behind the faster it flies.
+  private readonly rel = new THREE.Vector3();
+  private readonly lookRel = new THREE.Vector3();
   private readonly upV = new THREE.Vector3(0, 1, 0);
   private initialized = false;
   private t = 0;
@@ -69,8 +73,9 @@ export class CameraRig {
     if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
     flatFwd.normalize();
 
-    let dist = 5.9;
-    let height = 1.35;
+    // A little further back at speed, for a sense of pace.
+    let dist = 16 + clamp((speed - 80) / 220, 0, 1) * 3;
+    let height = 3;
     let lag = 6;
     if (this.mode === 'far') {
       dist = 55;
@@ -123,12 +128,15 @@ export class CameraRig {
       lookAt.addScaledVector(right, -dist * 0.5).y += dist * 0.1;
     }
     if (!this.initialized) {
-      this.pos.copy(desired);
-      this.look.copy(lookAt);
+      this.rel.subVectors(desired, target);
+      this.lookRel.subVectors(lookAt, target);
       this.initialized = true;
     }
-    this.pos.lerp(desired, damp(lag, dt));
-    this.look.lerp(lookAt, damp(12, dt));
+    this.rel.lerp(desired.clone().sub(target), damp(lag, dt));
+    this.lookRel.lerp(lookAt.clone().sub(target), damp(12, dt));
+    this.pos.copy(target).add(this.rel);
+    if (g > -Infinity) this.pos.y = Math.max(this.pos.y, groundAt(this.pos.x, this.pos.z) + 3);
+    this.look.copy(target).add(this.lookRel);
     // Keep a minimum distance so the camera never sits inside the mech when lagging.
     const toCam = this.pos.clone().sub(target);
     if (toCam.length() < dist * 0.55) this.pos.copy(target).add(toCam.setLength(dist * 0.55));

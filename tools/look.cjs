@@ -17,9 +17,9 @@ const VIEWS = [
   { name: 'temple-close', pos: [-170, 690, -60], yaw: 0.5, pitch: -0.12, hideMech: true },
   { name: 'temple-detail', pos: [-90, 660, -300], yaw: 0.25, pitch: -0.1, hideMech: true },
   // Mech close-ups: camera zoom factor, orbit yaw and tilt in radians.
-  { name: 'mech-back', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 1.25, orbit: -0.2, tilt: 0.25 },
-  { name: 'mech-side', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 1.25, orbit: 1.2, tilt: 0.1 },
-  { name: 'mech-front', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 1.25, orbit: 2.75, tilt: -0.05 },
+  { name: 'mech-back', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.6, orbit: -0.2, tilt: 0.25 },
+  { name: 'mech-side', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.6, orbit: 1.2, tilt: 0.1 },
+  { name: 'mech-front', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 0.6, orbit: 2.75, tilt: -0.05 },
   // Landed: press L above the ground and shoot the default landed camera (front three-quarter).
   { name: 'landed-temple', pos: [30, 760, -500], yaw: Math.PI, pitch: 0, land: true },
   { name: 'landed-island', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true },

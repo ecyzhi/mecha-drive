@@ -618,7 +618,7 @@ export class Mech {
     side.scale.x = s;
     sh.add(side);
     // Domed pauldron over three thin curved plates stepping down and out: white, navy, white.
-    side.add(this.at(this.shell(1.1, 0.75, 0.95, 'primary', { n: 0.55, top: 0.7, bottom: 0.6, bend: 0.2, shear: 0.25, topD: 1.25 }), 0.45, 0.15, 0));
+    side.add(this.at(this.shell(1.1, 0.75, 0.95, 'primary', { n: 0.85, top: 0.7, bottom: 0.6, bend: 0.2, shear: 0.25, topD: 1.25 }), 0.45, 0.15, 0));
     side.add(this.at(this.trimmed(0.5, 0.06, 0.5, 'secondary', { n: 0.5, seg: 14 }, 0.03), 0.45, 0.48, 0.26, 0, 0, -0.2));
     // Swept fin rising back off the dome, and a small sensor disc on its front slope.
     const domeFin = this.rimmed(
@@ -633,26 +633,24 @@ export class Mech {
       {},
       0.03,
     );
-    side.add(this.at(domeFin, 0.55, 0.45, 0.2, 0, -Math.PI / 2, 0));
+    const finTilt = new THREE.Group();
+    finTilt.add(this.at(domeFin, 0, 0, 0, 0, -Math.PI / 2, 0));
+    side.add(this.at(finTilt, 0.6, 0.42, 0.2, 0, 0, -0.6));
     const sensor = new THREE.Group();
     sensor.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 8, 24), this.m.trim), 0, 0, 0));
     sensor.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.08, 16), this.m.glow), 0, 0, 0.005));
     side.add(this.at(sensor, 0.5, 0.42, -0.32, -2.14, 0, 0));
     side.add(this.at(this.shell(0.08, 0.25, 0.9, 'secondary', { n: 0.6, seg: 14 }), 0.5, 0.55, 0, 0, 0, -0.25));
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
-      const plate = this.rimmed(
-        [
-          [-0.1, 0.2],
-          [0.55, 0.22],
-          [1.1, 0.02],
-          [0.75, -0.2],
-          [-0.05, -0.16],
-        ],
-        0.8 - i * 0.06,
-        mat,
-        { pillow: 0.12 },
-        0.035,
-      );
+      const outline: P2[] = [
+        [-0.1, 0.2],
+        [0.55, 0.22],
+        [1.1, 0.02],
+        [0.75, -0.2],
+        [-0.05, -0.16],
+      ];
+      // Only the top plate is rimmed: three gold rims stacked read as stripes from the side.
+      const plate = i === 0 ? this.rimmed(outline, 0.8, mat, { pillow: 0.12 }, 0.035) : this.plate(outline, 0.8 - i * 0.06, mat, 0.03, { pillow: 0.12 });
       side.add(this.at(plate, 0.3 + i * 0.06, -0.12 - i * 0.18, 0.02, 0, 0, -0.48 - i * 0.06));
     });
     // Three swept layers rising up and back, alternating white and navy.
@@ -671,7 +669,8 @@ export class Mech {
         0.04,
       );
       layer.scale.setScalar(0.55);
-      side.add(this.at(layer, 0.3 + i * 0.05, -0.03 + i * 0.08, 0.15 + i * 0.16, -0.6 - i * 0.12, -0.18, 0.12));
+      // Laid back toward the wings, so they don't stand up beside the head from the front.
+      side.add(this.at(layer, 0.3 + i * 0.05, -0.05 + i * 0.06, 0.2 + i * 0.16, 1.0 + i * 0.12, -0.18, 0.12));
     }
     this.strip(side, [0.45, -0.3, -0.47], [0.95, -0.42, -0.47], 0.04);
     // Joint disc ringed in gold on the back face, where the chase camera sees it.
@@ -891,11 +890,9 @@ export class Mech {
     // Wing arm: a long tapered white shell with a gold edge and a cyan line.
     // No gold copy behind the arm: in the sun it flared into a blob at the tip.
     const arm = this.shell(2.9, 0.42, 0.3, 'matte', { n: 0.5, top: 1, bottom: 1 });
-    arm.rotation.z = Math.PI / 2;
+    // The shell's 2.9 m width already runs along +x (the old quarter turn stood it upright as a post).
     const armHolder = new THREE.Group();
     armHolder.add(arm);
-    // The shell is built along y; lay it along +x and taper it toward the tip.
-    arm.scale.set(1, 1, 1);
     // Flattened into an airfoil so it reads as a wing bone, not a tube.
     armHolder.scale.z = 0.55;
     pivot.add(this.at(armHolder, 1.5, 0.08, 0.04));
@@ -943,21 +940,20 @@ export class Mech {
       );
       fp.add(spine);
       // White covert plate over the root, so the wing reads in layers.
-      const covert = this.rimmed(
+      // Thin sharp covert feather over the root, shingled over its neighbour.
+      const covert = this.plate(
         [
-          [0, 0.38],
-          [L * 0.18, 0.25],
-          [L * 0.26, 0],
-          [L * 0.18, -0.25],
-          [0, -0.38],
-        ],
-        0.1,
+          [0, 0.1],
+          [0.8, 0.08],
+          [1.05, 0],
+          [0.75, -0.06],
+          [0, -0.08],
+        ].map(([x, y]): P2 => [x * 1.4, y * 2.6]),
+        0.05,
         'matte',
-        {},
-        0.035,
-        'trimSoft',
+        0.01,
       );
-      fp.add(this.at(covert, 0, 0, 0.1));
+      fp.add(this.at(covert, -0.1, 0.05, 0.09));
       // Translucent energy blade trailing below the spine: dim at the spine, bright along its edge.
       fp.add(this.energyBlade(L, 1.5, 0.3));
       if (i === count - 1) {
@@ -1022,6 +1018,7 @@ export class Mech {
     this.body.rotation.x += (lean - this.body.rotation.x) * k(3);
     // Counter-pitch the head in flight so the visor looks ahead instead of at the ground.
     this.head.rotation.x = THREE.MathUtils.clamp(-this.body.rotation.x / 1.35, 0, 1.2) * 1.1 - (s.landed ? 0.1 : 0);
+    this.head.rotation.y += ((s.landed ? 0.15 : 0) - this.head.rotation.y) * k(3);
     const bob = s.landed ? 0 : Math.sin(this.t * 1.7) * 0.08;
     this.body.position.y += ((s.landed ? 6.25 : 0) + bob - this.body.position.y) * k(3);
     for (const leg of this.legs) {
@@ -1036,7 +1033,7 @@ export class Mech {
       // In flight the arms lie back along the body; standing they hang with soft elbows.
       arm.shoulder.rotation.x += ((s.landed ? 0.05 : -0.2 - sweep * 0.06) - arm.shoulder.rotation.x) * k(3);
       arm.shoulder.rotation.z += ((s.landed ? arm.side * 0.24 : arm.side * 0.14) - arm.shoulder.rotation.z) * k(3);
-      arm.elbow.rotation.x += ((s.landed ? 0.42 : 0.12) - arm.elbow.rotation.x) * k(3);
+      arm.elbow.rotation.x += ((s.landed ? (arm.side < 0 ? 0.62 : 0.32) : 0.12) - arm.elbow.rotation.x) * k(3);
     }
   }
 }
