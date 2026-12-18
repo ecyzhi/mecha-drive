@@ -67,12 +67,24 @@ function imageBytes(j, bin, i) {
             const green = h > 85 && h < 170 && s > 0.35 && mx > 0.25;
             const pink = h > 270 && h < 345 && s > 0.18 && mx > 0.35;
             const cyan = h >= 170 && h < 205 && s > 0.45 && mx > 0.45;
-            if (green || pink) {
-              // Keep the shading, swap the hue to the cyan glow.
+            if (green) {
+              // The back core: keep the shading, swap the hue to the cyan glow.
               const v = Math.min(1, mx * 1.05);
               px[i] = v * 0.16 * 255; px[i + 1] = v * 0.86 * 255; px[i + 2] = v * 0.95 * 255;
             }
-            if (green || pink || cyan) {
+            if (pink) {
+              // The chest gem is not in the concept: paint it over in the chest navy.
+              const v = 0.35 + mx * 0.3;
+              px[i] = v * 0.17 * 255; px[i + 1] = v * 0.24 * 255; px[i + 2] = v * 0.55 * 255;
+            }
+            const navy = !green && !pink && h > 205 && h < 260 && s > 0.3 && bb > r + 0.05;
+            if (navy) {
+              // The sculpt's navy reads near black in game light; lift it toward the concept's.
+              const k = Math.min(1.6, 0.42 / Math.max(mx, 0.05));
+              const kk = Math.max(1, k);
+              px[i] = Math.min(255, px[i] * kk); px[i + 1] = Math.min(255, px[i + 1] * kk); px[i + 2] = Math.min(255, px[i + 2] * kk);
+            }
+            if (green || cyan) {
               const e = Math.min(255, mx * 255 * 1.1);
               mask[i] = mask[i + 1] = mask[i + 2] = e;
             }

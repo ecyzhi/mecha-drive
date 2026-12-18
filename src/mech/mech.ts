@@ -126,6 +126,8 @@ export class Mech {
   private readonly shell = new THREE.Group();
   /** Thrusters sit on the back; moved out onto the sculpted backpack once it loads. */
   private readonly thrusters = new THREE.Group();
+  /** Navy housings the wings hinge from; kept with the sculpted body, moved onto its backpack. */
+  private readonly wingRoots = new THREE.Group();
   private readonly light: THREE.PointLight;
   private model?: MechModel;
   private paint?: Paint;
@@ -173,8 +175,11 @@ export class Mech {
     this.body.add(m.mesh);
     this.shell.visible = false;
     // Out onto the backpack, which stands further back than the coded one.
-    this.thrusters.position.set(0, -0.1, 0.62);
+    this.thrusters.position.set(0, -0.2, 0.32);
     for (const w of this.wings) w.sweep.parent!.position.z = 1.0;
+    // The housings bridge the backpack and the wing hinges.
+    this.wingRoots.position.set(0, 0.25, 0.42);
+    this.wingRoots.scale.set(1.15, 1.2, 1.3);
     if (this.paint) this.setPaint(this.paint);
   }
 
@@ -398,7 +403,7 @@ export class Mech {
     B.rotation.x = -1.35;
     this.root.add(B);
     const S = this.shell;
-    B.add(S, this.thrusters);
+    B.add(S, this.thrusters, this.wingRoots);
     this.buildTorso(S);
     this.buildHead(S);
     this.buildBack(S);
@@ -592,7 +597,7 @@ export class Mech {
     // Navy wing-root housings with gold edges on the shoulder blades, either side of the core.
     for (const s of [-1, 1]) {
       const hs = this.rimmed([[-0.18, -0.4], [0.16, -0.28], [0.2, 0.36], [-0.12, 0.44]], 0.3, 'secondary', { pillow: 0.3 }, 0.035);
-      B.add(this.at(hs, s * 0.92, Y(8.3), 0.62, -0.1, 0, s * -0.18));
+      this.wingRoots.add(this.at(hs, s * 0.92, Y(8.3), 0.62, -0.1, 0, s * -0.18));
       if (s < 0) hs.scale.x = -1;
     }
     // A white tail plate between the hips, below the chevron.

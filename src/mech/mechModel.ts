@@ -159,7 +159,7 @@ export async function loadMechModel(url: string, height: number, lift: number): 
   material.side = THREE.FrontSide;
   material.emissive.set('#22d8f0');
   material.emissiveIntensity = 1.6;
-  material.envMapIntensity = 0.9;
+  material.envMapIntensity = 1.25;
   // Livery: recolour the sculpted white, navy and gold by how far each texel is from the default
   // Seraph colours, so the paint menu still works on the textured body.
   const uniforms = {
