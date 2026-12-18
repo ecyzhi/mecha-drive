@@ -405,10 +405,10 @@ export class Mech {
     T.add(this.facet(this.armour(arc(waist, [6.5, 6.7, 6.95], [228, 230, 228], [312, 310, 312], 0.04), 'primary', 0.07, 8)));
     // Navy chest: broad and deep at the pecs with a keel down the middle, narrowing to the waist.
     const chest: Section[] = [
-      { y: 6.6, w: 0.7, d: 0.6, n: 3, z: -0.04 },
-      { y: 7.0, w: 1.15, d: 0.96, n: 4, ridge: 0.6, z: -0.16 },
-      { y: 7.6, w: 1.6, d: 1.2, n: 5, ridge: 0.55, z: -0.24 },
-      { y: 8.15, w: 1.95, d: 1.2, n: 6, ridge: 0.4, z: -0.21 },
+      { y: 6.75, w: 0.72, d: 0.58, n: 3, z: 0.0 },
+      { y: 7.05, w: 1.28, d: 0.94, n: 4, ridge: 0.6, z: -0.16 },
+      { y: 7.65, w: 1.62, d: 1.08, n: 5, ridge: 0.5, z: -0.2 },
+      { y: 8.15, w: 1.95, d: 1.1, n: 6, ridge: 0.4, z: -0.18 },
       { y: 8.5, w: 1.75, d: 0.9, n: 5, z: -0.07 },
       { y: 8.62, w: 1.0, d: 0.7, n: 3, z: -0.04 },
     ];
@@ -522,19 +522,23 @@ export class Mech {
       M.add(this.at(this.plate([[0, 0.02], [0.34, 0.12], [0.36, 0.2], [0, 0.12]], 0.08, 'primary', 0.02), 0.0, 0.7, -0.45, 0.25, -0.35, 0));
       // Cheek guard sweeping down to a pointed chin.
       M.add(this.at(this.plate([[0, 0], [0.3, 0.3], [0.3, 0.52], [0.18, 0.5], [0, 0.18]], 0.12, 'primary', 0.02), 0.0, 0.08, -0.42, 0.1, -0.45, 0));
-      // Small dark vent on the side of the helmet.
-      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.08, 20), this.m.frame), 0.34, 0.58, 0.12, 0, 0, Math.PI / 2));
+      // Round ear disc on the side of the helmet: a dark ring with a gold centre.
+      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.08, 24), this.m.frame), 0.38, 0.5, 0.02, 0, 0, Math.PI / 2));
+      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 20), this.m.trim), 0.42, 0.5, 0.02, 0, 0, Math.PI / 2));
       // Long gold antenna in a V from the forehead.
       const ant = this.plate([[-0.055, 0], [0.055, 0], [0.02, 1.32], [0.0, 1.38]], 0.05, 'trim', 0.01);
       const ah = new THREE.Group();
       ah.add(this.at(ant, 0, 0, 0, 0.6, 0, -0.62));
       M.add(this.at(ah, 0.04, 0.8, -0.46));
       // Long white blade from the crown, swept back and out.
-      M.add(this.at(this.plate([[-0.055, 0], [0.055, 0], [0.015, 1.45], [0, 1.5]], 0.04, 'primary', 0.01), 0.14, 0.98, 0.1, 0.95, 0, -0.5));
+      M.add(this.at(this.plate([[-0.055, 0], [0.055, 0], [0.015, 1.45], [0, 1.5]], 0.04, 'primary', 0.01), 0.14, 0.98, 0.1, 1.2, 0, -0.42));
     }
     // Thin rod rising from the crown, leaning back.
     H.add(this.at(this.plate([[-0.035, 0], [0.035, 0], [0, 0.75]], 0.035, 'primary', 0.008), 0, 1.08, 0.18, 0.35));
-    // Gold forehead crest and white mouth plate.
+    // White mouth plate under the eyes, with a dark slit.
+    H.add(this.at(this.plate([[-0.2, 0.3], [0.2, 0.3], [0.14, 0.02], [0, -0.06], [-0.14, 0.02]], 0.1, 'primary', 0.02, { pillow: 0.4 }), 0, 0.14, -0.5, -0.12));
+    H.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.03), this.m.frame), 0, 0.3, -0.59, -0.12));
+    // Gold forehead crest.
     H.add(this.at(this.plate([[-0.12, 0], [0.12, 0], [0, 0.32]], 0.08, 'trim', 0.015), 0, 0.74, -0.5, -0.2));
     // Beak: the brow juts forward to a point between the eyes.
     H.add(this.at(this.plate([[-0.22, 0.12], [0.22, 0.12], [0, -0.22]], 0.12, 'primary', 0.02, { pillow: 0.3 }), 0, 0.72, -0.56, -0.45));
@@ -590,17 +594,17 @@ export class Mech {
     const roof = this.loft(
       [
         { y: -0.3, w: 0.66, d: 0.8, n: 1.8, x: 0.06 },
-        { y: 0.08, w: 0.8, d: 0.88, n: 1.9, x: 0.02 },
-        { y: 0.4, w: 0.56, d: 0.72, n: 1.9, x: -0.08 },
-        { y: 0.6, w: 0.24, d: 0.4, n: 1.8, x: -0.16 },
-        { y: 0.72, w: 0.05, d: 0.08, n: 1.8, x: -0.22 },
+        { y: 0.1, w: 0.8, d: 0.88, n: 1.9, x: 0.0 },
+        { y: 0.5, w: 0.58, d: 0.74, n: 1.9, x: -0.12 },
+        { y: 0.82, w: 0.26, d: 0.42, n: 1.8, x: -0.26 },
+        { y: 1.0, w: 0.05, d: 0.08, n: 1.8, x: -0.36 },
       ],
       'primary',
       { radial: 12 },
     );
     S.add(this.at(this.facet(roof, 0.35), 0.08, 0.22, 0.02, 0, -0.12, -Math.PI / 2 + 0.26));
     // Fin from the rear top edge, rising to ear height and sweeping back, with a gold edge.
-    S.add(this.at(this.rimmed([[-0.3, 0], [0.3, 0], [0.75, 1.0], [0.0, 0.42]], 0.14, 'primary', { pillow: 0.4 }, 0.03), 0.3, 0.32, 0.3, 0, -0.52, -0.45));
+    S.add(this.at(this.rimmed([[-0.3, 0], [0.3, 0], [0.95, 1.35], [0.0, 0.5]], 0.14, 'primary', { pillow: 0.4 }, 0.03), 0.3, 0.32, 0.3, 0, -0.7, -0.5));
   }
 
   private buildArm(B: THREE.Group, s: number) {
