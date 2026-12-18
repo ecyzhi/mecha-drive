@@ -246,3 +246,14 @@ Units are metres. Y is up and the start faces north (−Z).
 - Prefer instancing (`InstancedMesh`) for anything repeated: trees, bridge parts, crystals, puffs.
 - New custom shaders should spread `atmosphereUniforms` and apply `FOG_GLSL`, so they follow the sky presets and fog.
 - Write commit messages that say what changed for the player and why. Don't commit `dist/` or `shots/`; both are ignored.
+
+## 11. Sculta (headless 3D modeling)
+
+Sculta 0.4.7 is set up for agents working in this repo, through the npm WASM build (no install, needs Node 18+):
+
+- **MCP server:** `.mcp.json` registers `sculta` (`npx -y -p sculta-3d@0.4.7 sculta-mcp`), and `.claude/settings.json` enables it so Claude Code picks it up without a prompt. Its 4 tools are `eval`, `inspect`, `tx` and `export`.
+- **CLI:** `npm run sculta -- eval --strict --out sculta-out/part.glb --render sculta-out/part.png < part.sculta`. `sculta-out/` is gitignored.
+- **Skill:** `.claude/skills/sculta/SKILL.md` has the Sculta-Pipe language reference and recipes.
+- **Units:** keep Sculta's default metres, which match the Three.js scene. Sculta is Z-up; `.glb` exports follow glTF's Y-up.
+- Always model with `--strict` (`strict: true` over MCP) and check `WT=ok NM=0` before using a mesh.
+- To bump the version, change `0.4.7` in both `.mcp.json` and the `sculta` script in `package.json`.
