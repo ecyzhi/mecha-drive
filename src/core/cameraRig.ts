@@ -87,7 +87,7 @@ export class CameraRig {
       lag = 9;
     }
     if (this.landed && this.mode !== 'far') {
-      dist = 15;
+      dist = 13;
       height = 2;
       lag = 2.5;
     }
@@ -120,7 +120,7 @@ export class CameraRig {
     desired.y = Math.max(desired.y, -20);
 
     const lookAt = this.landed
-      ? target.clone().add(new THREE.Vector3(0, 5.5, 0))
+      ? target.clone().add(new THREE.Vector3(0, 5.8, 0))
       : target.clone().addScaledVector(fwd, this.photo ? 0 : 12).add(new THREE.Vector3(0, 2, 0));
     if (this.title) {
       // Aim left of the mech so it sits in the right half of the frame, clear of the menu.
@@ -132,7 +132,12 @@ export class CameraRig {
       this.lookRel.subVectors(lookAt, target);
       this.initialized = true;
     }
-    this.rel.lerp(desired.clone().sub(target), damp(lag, dt));
+    // Swing round at a steady radius instead of cutting through the mech (e.g. when it lands
+    // and the camera moves from behind to in front).
+    const want = desired.clone().sub(target);
+    const kk = damp(lag, dt);
+    const radius = THREE.MathUtils.lerp(this.rel.length(), want.length(), kk);
+    this.rel.lerp(want, kk).setLength(radius);
     this.lookRel.lerp(lookAt.clone().sub(target), damp(12, dt));
     this.pos.copy(target).add(this.rel);
     if (g > -Infinity) this.pos.y = Math.max(this.pos.y, groundAt(this.pos.x, this.pos.z) + 3);

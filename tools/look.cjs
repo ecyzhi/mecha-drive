@@ -90,6 +90,9 @@ const VIEWS = [
   for (const v of VIEWS.filter((v) => !only.length || only.includes(v.name))) {
     await page.evaluate((v) => {
       const m = window.__mecha;
+      m.rig.zoom = 1;
+      m.rig.orbitYaw = 0;
+      m.rig.orbitPitch = 0;
       m.flight.landed = false;
       m.flight.approaching = false;
       m.flight.position.set(v.pos[0], v.pos[1], v.pos[2]);

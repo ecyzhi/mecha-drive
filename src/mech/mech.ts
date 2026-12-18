@@ -29,7 +29,7 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'matte' | 'trimSoft' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame' | 'field';
+type MatKey = 'primary' | 'matte' | 'wingNavy' | 'trimSoft' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame' | 'field';
 type P2 = [number, number];
 type V3 = [number, number, number];
 
@@ -67,10 +67,11 @@ interface PlateShape {
  * Adds armour detail to a lit material in its own shader: staggered panel seams
  * projected on each part's dominant axis, slight per-panel tint, and rougher seams.
  */
-function addPanelDetail(mat: THREE.MeshStandardMaterial, size: number, seam = 0.6) {
+function addPanelDetail(mat: THREE.MeshStandardMaterial, size: number, seam = 0.6, aspect = 0.62) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uPanel = { value: size };
     sh.uniforms.uSeam = { value: seam };
+    sh.uniforms.uAspect = { value: aspect };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nvarying vec3 vObjN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;\nvObjN = normal;');
@@ -82,6 +83,7 @@ varying vec3 vObjPos;
 varying vec3 vObjN;
 uniform float uPanel;
 uniform float uSeam;
+uniform float uAspect;
 float panelHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
       )
       .replace(
@@ -89,7 +91,7 @@ float panelHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 4375
         `#include <color_fragment>
   vec3 an = abs(normalize(vObjN));
   vec2 pc = an.x > an.y && an.x > an.z ? vObjPos.zy : (an.y > an.z ? vObjPos.xz : vObjPos.xy);
-  vec2 g = pc / vec2(uPanel, uPanel * 0.62);
+  vec2 g = pc / vec2(uPanel, uPanel * uAspect);
   g.x += panelHash(vec2(floor(g.y), 3.0)) * 0.9; // stagger rows like plating
   vec2 cell = floor(g);
   vec2 f = abs(fract(g) - 0.5);
@@ -155,10 +157,14 @@ export class Mech {
     addPanelDetail(secondary, 0.65, 0.45);
     // Matte pearl for the long wing arms, which otherwise catch the sun and bloom.
     const matte = new THREE.MeshStandardMaterial({ color: '#ebe4d6', roughness: 0.78, metalness: 0.05 });
-    addPanelDetail(matte, 1.6, 0.4);
+    // Wing parts: long seams running along each feather instead of a tile grid.
+    addPanelDetail(matte, 3, 0.35, 0.1);
+    const wingNavy = new THREE.MeshPhysicalMaterial({ color: '#1a2350', roughness: 0.45, metalness: 0.3, clearcoat: 0.12, clearcoatRoughness: 0.5 });
+    addPanelDetail(wingNavy, 3, 0.4, 0.1);
     this.m = {
       primary,
       matte,
+      wingNavy,
       secondary,
       trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.5 }),
       // Satin gold for the wing edges: the stacked rims caught the sun together and bloomed.
@@ -427,8 +433,8 @@ export class Mech {
     for (const s of [-1, 1]) {
       const gHolder = new THREE.Group();
       gHolder.scale.x = s;
-      gHolder.add(this.at(this.rimmed([[0, 0], [0.32, 0], [0.26, 0.28], [0.04, 0.3]], 0.12, 'primary', {}, 0.03), 0, 0, 0, -0.2, 0.15, 0));
-      B.add(this.at(gHolder, s * 0.04, 2.3, -0.34));
+      gHolder.add(this.at(this.rimmed([[0, 0], [0.32, 0], [0.26, 0.4], [0.02, 0.42]], 0.12, 'primary', {}, 0.03), 0, 0, 0, -0.2, 0.15, 0));
+      B.add(this.at(gHolder, 0, 2.3, -0.34));
     }
     // Collar ring.
     B.add(this.at(this.shell(1.2, 0.28, 0.95, 'primary', { n: 0.6, top: 0.85 }), 0, 2.3, 0.02));
@@ -524,7 +530,7 @@ export class Mech {
     head.position.set(0, 2.36, -0.22);
     head.scale.setScalar(1.7);
     B.add(head);
-    head.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.2, 14), this.m.frame), 0, 0.05, 0));
+    head.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.24, 0.2, 14), this.m.secondary), 0, 0.05, 0));
     // Helmet shell, long front to back, narrowing to a beak over the visor.
     head.add(this.at(this.shell(0.6, 0.58, 0.86, 'primary', { n: 0.72, top: 0.82, topD: 1.0, bend: 0.25 }), 0, 0.58, 0.02));
     // White face plate set back under the brow, with a navy chin.
@@ -640,7 +646,15 @@ export class Mech {
     sensor.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 8, 24), this.m.trim), 0, 0, 0));
     sensor.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.08, 16), this.m.glow), 0, 0, 0.005));
     side.add(this.at(sensor, 0.5, 0.42, -0.32, -2.14, 0, 0));
-    side.add(this.at(this.shell(0.08, 0.25, 0.9, 'secondary', { n: 0.6, seg: 14 }), 0.5, 0.55, 0, 0, 0, -0.25));
+    side.add(this.at(this.shell(0.08, 0.35, 0.9, 'secondary', { n: 0.6, seg: 14 }), 0.5, 0.62, 0, 0, 0, -0.25));
+    // Two stepped plates on top of the dome, each with a satin-gold front edge.
+    [
+      [0.6, 0.7, 0.55, 0.06],
+      [0.45, 0.55, 0.61, 0.18],
+    ].forEach(([w, d, y, z]) => {
+      side.add(this.at(this.shell(w, 0.05, d, 'primary', { n: 0.5, seg: 14 }), 0.42, y, z, 0, 0, -0.2));
+      side.add(this.at(this.shell(w, 0.035, 0.05, 'trimSoft', { n: 0.5, seg: 10 }), 0.42, y, z - d / 2, 0, 0, -0.2));
+    });
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
       const outline: P2[] = [
         [-0.1, 0.2],
@@ -813,9 +827,11 @@ export class Mech {
     knee.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 20), this.m.trim), 0, -2.3, 0, Math.PI / 2, 0, 0));
     const foot = new THREE.Group();
     foot.position.set(0, -2.42, 0);
+    foot.scale.setScalar(1.2);
     knee.add(foot);
     foot.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), this.m.frame));
     // Outlines below are side profiles: x is forward, y is up; turned so +x points to -z.
+    foot.add(this.at(this.shell(0.25, 0.06, 0.14, 'trimSoft', { n: 0.5, seg: 10 }), 0, -0.36, -0.86, 0.5, 0, 0));
     const toe = this.rimmed(
       [
         [-0.3, 0.1],
@@ -933,7 +949,7 @@ export class Mech {
           [0, 0.45],
         ],
         0.12,
-        'secondary',
+        'wingNavy',
         { pillow: 0.25 },
         0.05,
         'trimSoft',
@@ -974,6 +990,7 @@ export class Mech {
   setPaint(p: Paint) {
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.matte as THREE.MeshStandardMaterial).color.set(p.primary);
+    (this.m.wingNavy as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
     (this.m.trimSoft as THREE.MeshStandardMaterial).color.set(p.trim).multiplyScalar(0.92);
@@ -1020,7 +1037,7 @@ export class Mech {
     this.head.rotation.x = THREE.MathUtils.clamp(-this.body.rotation.x / 1.35, 0, 1.2) * 1.1 - (s.landed ? 0.1 : 0);
     this.head.rotation.y += ((s.landed ? 0.15 : 0) - this.head.rotation.y) * k(3);
     const bob = s.landed ? 0 : Math.sin(this.t * 1.7) * 0.08;
-    this.body.position.y += ((s.landed ? 6.25 : 0) + bob - this.body.position.y) * k(3);
+    this.body.position.y += ((s.landed ? 6.35 : 0) + bob - this.body.position.y) * k(3);
     for (const leg of this.legs) {
       // Standing: feet apart, knees a little bent, weight on the left leg.
       const stand = leg.side < 0 ? 0.08 : 0.16;
