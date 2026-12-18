@@ -49,7 +49,7 @@ scene.add(floor);
 // Mech front faces -Z. Turn each copy toward the camera (+Z): a front three-quarter,
 // a profile facing left, and the back.
 const views = [
-  { x: -7, ry: Math.PI + 0.5 },
+  { x: -7, ry: Math.PI + 0.7 },
   { x: 0, ry: Math.PI / 2 },
   { x: 7.5, ry: 0 },
 ];

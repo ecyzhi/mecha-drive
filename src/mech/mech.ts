@@ -486,7 +486,7 @@ export class Mech {
 
   private buildHead(B: THREE.Group) {
     const H = this.head;
-    H.position.set(0, Y(8.45), -0.2);
+    H.position.set(0, Y(8.68), -0.22);
     H.scale.set(1, 1, 1);
     B.add(H);
     H.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.36, 16), this.m.frame), 0, 0.08, 0.04));
@@ -517,7 +517,7 @@ export class Mech {
     for (const s of [-1, 1]) {
       const M = this.mirror(H, s);
       // Cyan eye, slanted up and out.
-      M.add(this.at(this.plate([[0, 0], [0.3, 0.09], [0.32, 0.2], [0.02, 0.13]], 0.04, 'glow', 0), 0.03, 0.56, -0.46, 0, -0.35, 0));
+      M.add(this.at(this.plate([[0, -0.02], [0.32, 0.08], [0.34, 0.24], [0.02, 0.15]], 0.05, 'glow', 0), 0.03, 0.52, -0.5, 0, -0.35, 0));
       // Brow plate over the eye.
       M.add(this.at(this.plate([[0, 0.02], [0.34, 0.12], [0.36, 0.2], [0, 0.12]], 0.08, 'primary', 0.02), 0.0, 0.7, -0.45, 0.25, -0.35, 0));
       // Cheek guard sweeping down to a pointed chin.
