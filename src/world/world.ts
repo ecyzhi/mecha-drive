@@ -159,7 +159,7 @@ export function createWorld(seed = 1337): World {
 
   // The temple sits on the summit's south rim, its front wall dropping down the cliff.
   const templeFront = templePillar.rimRadius(Math.PI / 2) * 1.1;
-  const templeScale = 1.3;
+  const templeScale = 1.6;
   const temple = createTemple(templeFront / templeScale);
   temple.group.scale.setScalar(templeScale);
   temple.group.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);

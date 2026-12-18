@@ -85,7 +85,7 @@ const M = {
   redDark: new THREE.MeshStandardMaterial({ color: '#5e1f18', roughness: 0.7 }),
   glaze: new THREE.MeshStandardMaterial({ color: '#3e7a5a', roughness: 0.4 }),
   teal: new THREE.MeshStandardMaterial({ color: '#2f7468', roughness: 0.6 }),
-  tile: new THREE.MeshStandardMaterial({ color: '#7a2e22', roughness: 0.5, metalness: 0.05 }),
+  tile: new THREE.MeshStandardMaterial({ color: '#8a3324', roughness: 0.75, metalness: 0 }),
   roofUnder: new THREE.MeshStandardMaterial({ color: '#3b2a24', roughness: 0.85, side: THREE.BackSide }),
   gold: new THREE.MeshStandardMaterial({ color: '#d4a24a', roughness: 0.3, metalness: 0.9 }),
   bronze: new THREE.MeshStandardMaterial({ color: '#6a5030', roughness: 0.45, metalness: 0.8 }),

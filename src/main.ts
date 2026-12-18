@@ -555,6 +555,7 @@ function tick() {
 
   // Camera
   if (state === 'title') rig.mode = 'cinematic';
+  rig.title = state === 'title';
   rig.update(dt, flight.position, flight.quaternion, flight.speed, boosting, input, (x, z) => world.groundAt(x, z));
 
   // Trails

@@ -14,6 +14,8 @@ const MODE_LABEL: Record<CameraMode, string> = {
 export class CameraRig {
   mode: CameraMode = 'chase';
   photo = false;
+  /** Title screen: frame the mech large, to the right of the logo. */
+  title = false;
   private orbitYaw = 0;
   private orbitPitch = 0;
   private zoom = 1;
@@ -65,8 +67,8 @@ export class CameraRig {
     if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
     flatFwd.normalize();
 
-    let dist = 11.5;
-    let height = 2.0;
+    let dist = 8.5;
+    let height = 1.5;
     let lag = 6;
     if (this.mode === 'far') {
       dist = 55;
@@ -81,13 +83,13 @@ export class CameraRig {
     height *= Math.sqrt(this.zoom);
 
     // A slight three-quarter angle shows off the mech's silhouette.
-    let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0) + (this.mode === 'chase' || this.mode === 'close' ? 0.38 : 0);
+    let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0) + (this.mode === 'chase' || this.mode === 'close' ? 0.2 : 0);
     let pitch = this.orbitPitch;
     if (this.mode === 'cinematic' && !this.photo) {
       yaw += 0.9 + Math.sin(this.t * 0.12) * 1.4;
       pitch += 0.15 + Math.sin(this.t * 0.07) * 0.2;
-      dist *= 1.6;
-      lag = 2;
+      dist *= this.title ? 1.5 : 1.6;
+      lag = this.title ? 14 : 2;
     }
 
     // Behind the mech, partly following its pitch.
@@ -104,6 +106,11 @@ export class CameraRig {
     desired.y = Math.max(desired.y, -20);
 
     const lookAt = target.clone().addScaledVector(fwd, this.photo ? 0 : 12).add(new THREE.Vector3(0, 2, 0));
+    if (this.title) {
+      // Aim left of the mech so it sits in the right half of the frame, clear of the menu.
+      const right = target.clone().sub(desired).cross(new THREE.Vector3(0, 1, 0)).normalize();
+      lookAt.addScaledVector(right, -dist * 0.5).y += dist * 0.1;
+    }
     if (!this.initialized) {
       this.pos.copy(desired);
       this.look.copy(lookAt);
@@ -121,7 +128,7 @@ export class CameraRig {
     this.camera.up.copy(this.upV);
     this.camera.lookAt(this.look);
 
-    const fovTarget = 62 + clamp((speed - 80) / 220, 0, 1) * 14 + (boosting ? 6 : 0);
+    const fovTarget = 58 + clamp((speed - 80) / 220, 0, 1) * 14 + (boosting ? 6 : 0);
     this.camera.fov += (fovTarget - this.camera.fov) * damp(3, dt);
     this.camera.updateProjectionMatrix();
   }

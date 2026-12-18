@@ -452,12 +452,14 @@ void main() {
     vec2 o = (uv - uSunUv) * vec2(uAspect, 1.0);
     float near = smoothstep(0.24, 0.0, length(o));
     illum += texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).a * near * decay;
-    decay *= 0.982;
+    decay *= 0.988;
   }
   illum /= 40.0;
+  // Square it so rays through gaps stand out from rays blocked by pillars, instead of a flat wash.
+  illum = illum * illum * 3.0;
   vec2 o = (vUv - uSunUv) * vec2(uAspect, 1.0);
-  float fall = 1.0 - smoothstep(0.0, 0.7, length(o));
-  gl_FragColor = vec4(base.rgb + uSunColor * illum * fall * uStrength, 1.0);
+  float fall = 1.0 - smoothstep(0.0, 1.1, length(o));
+  gl_FragColor = vec4(base.rgb + uSunColor * vec3(1.0, 0.95, 0.84) * illum * fall * uStrength, 1.0);
 }`;
 
 export class LightShaftPass extends Pass {
