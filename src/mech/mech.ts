@@ -509,9 +509,9 @@ export class Mech {
     H.add(
       this.loft(
         [
-          { y: 0.2, w: 0.28, d: 0.3, n: 2.27, z: -0.3 },
-          { y: 0.44, w: 0.4, d: 0.36, n: 2.45, z: -0.38 },
-          { y: 0.62, w: 0.44, d: 0.32, n: 2.45, z: -0.4 },
+          { y: 0.2, w: 0.26, d: 0.3, n: 2.27, z: -0.3 },
+          { y: 0.44, w: 0.34, d: 0.34, n: 2.45, z: -0.37 },
+          { y: 0.62, w: 0.38, d: 0.3, n: 2.45, z: -0.39 },
         ],
         'frame',
       ),
@@ -526,9 +526,9 @@ export class Mech {
       M.add(this.at(this.plate([[0, 0], [0.3, 0.3], [0.3, 0.52], [0.18, 0.5], [0, 0.18]], 0.12, 'primary', 0.02), 0.0, 0.08, -0.42, 0.1, -0.45, 0));
       // Round ear disc on the side of the helmet: a dark ring with a gold centre.
       M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.08, 24), this.m.frame), 0.38, 0.5, 0.02, 0, 0, Math.PI / 2));
-      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 20), this.m.trim), 0.42, 0.5, 0.02, 0, 0, Math.PI / 2));
+      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 20), this.m.metal), 0.42, 0.5, 0.02, 0, 0, Math.PI / 2));
       // Long gold antenna in a V from the forehead.
-      const ant = this.plate([[-0.055, 0], [0.055, 0], [0.02, 1.32], [0.0, 1.38]], 0.05, 'trim', 0.01);
+      const ant = this.plate([[-0.05, 0], [0.05, 0], [0.02, 0.98], [0.0, 1.02]], 0.045, 'trim', 0.01);
       const ah = new THREE.Group();
       ah.add(this.at(ant, 0, 0, 0, 0.5, 0, -0.72));
       M.add(this.at(ah, 0.03, 0.78, -0.56));
@@ -539,7 +539,7 @@ export class Mech {
     H.add(this.at(this.plate([[-0.2, 0.3], [0.2, 0.3], [0.14, 0.02], [0, -0.06], [-0.14, 0.02]], 0.1, 'primary', 0.02, { pillow: 0.4 }), 0, 0.14, -0.5, -0.12));
     H.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.03), this.m.frame), 0, 0.3, -0.59, -0.12));
     // Gold forehead crest.
-    H.add(this.at(this.plate([[-0.17, 0], [0.17, 0], [0, 0.42]], 0.08, 'trim', 0.015), 0, 0.72, -0.58, -0.3));
+    H.add(this.at(this.plate([[-0.14, 0], [0.14, 0], [0, 0.32]], 0.08, 'trim', 0.015), 0, 0.72, -0.58, -0.3));
     // Visor: the helmet's brow drawn forward over the face.
     H.add(this.at(this.plate([[-0.36, 0], [0.36, 0], [0.2, 0.22], [-0.2, 0.22]], 0.34, 'primary', 0.03, { pillow: 0.3 }), 0, 0.72, -0.4, -0.25));
   }
@@ -561,7 +561,7 @@ export class Mech {
     for (const s of [-1, 1]) this.thruster(B, s * 0.42, Y(6.8), 0.4, 0.42, 0.55);
     // Navy wing-root housings with gold edges on the shoulder blades, either side of the core.
     for (const s of [-1, 1]) {
-      const hs = this.rimmed([[-0.26, -0.6], [0.24, -0.42], [0.3, 0.5], [-0.18, 0.62]], 0.34, 'secondary', { pillow: 0.3 }, 0.035);
+      const hs = this.rimmed([[-0.18, -0.4], [0.16, -0.28], [0.2, 0.36], [-0.12, 0.44]], 0.3, 'secondary', { pillow: 0.3 }, 0.035);
       B.add(this.at(hs, s * 0.92, Y(8.3), 0.62, -0.1, 0, s * -0.18));
       if (s < 0) hs.scale.x = -1;
     }
