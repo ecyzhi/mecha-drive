@@ -162,8 +162,8 @@ export async function loadMechModel(url: string, height: number, lift: number): 
   const material = srcMat.clone();
   material.side = THREE.FrontSide;
   material.emissive.set('#22d8f0');
-  material.emissiveIntensity = 0.8;
-  material.envMapIntensity = 1.25;
+  material.emissiveIntensity = 0.45;
+  material.envMapIntensity = 0.95;
   const paint = livery(material, 'mech-livery');
 
   const mesh = new THREE.SkinnedMesh(g, material);

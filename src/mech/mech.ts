@@ -815,8 +815,8 @@ export class Mech {
     const blades: Blade[] = [];
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 5.5, w: 0.95, z: 0.07, folded: 1.37, open: 0.5 },
-      { L: 4.8, w: 0.78, z: -0.07, folded: 1.43, open: 1.05 },
+      { L: 5.5, w: 0.95, z: 0.07, folded: 1.22, open: 0.5 },
+      { L: 4.8, w: 0.78, z: -0.07, folded: 1.27, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();

@@ -569,6 +569,8 @@ function tick() {
     const canLand = flight.landed || flight.approaching || flight.altitude(world) <= LANDING_RANGE;
     landBtn?.classList.toggle('on', canLand);
     if (landBtn) landBtn.textContent = flight.landed ? 'Take off' : 'Land';
+    // No aiming while standing: the reticle would sit on the mech.
+    document.body.classList.toggle('landed', flight.landed);
   }
 
   // Camera
