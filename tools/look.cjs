@@ -20,6 +20,9 @@ const VIEWS = [
   { name: 'mech-back', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 1.25, orbit: -0.2, tilt: 0.25 },
   { name: 'mech-side', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 1.25, orbit: 1.2, tilt: 0.1 },
   { name: 'mech-front', pos: [300, 700, 1800], yaw: 0, pitch: 0, zoom: 1.25, orbit: 2.75, tilt: -0.05 },
+  // Landed: press L above the ground and shoot the default landed camera (front three-quarter).
+  { name: 'landed-temple', pos: [30, 760, -500], yaw: Math.PI, pitch: 0, land: true },
+  { name: 'landed-island', pos: [2400, 640, 1650], yaw: 0.8, pitch: 0, land: true },
 ];
 
 (async () => {
@@ -83,12 +86,23 @@ const VIEWS = [
   for (const v of VIEWS.filter((v) => !only.length || only.includes(v.name))) {
     await page.evaluate((v) => {
       const m = window.__mecha;
+      m.flight.landed = false;
+      m.flight.approaching = false;
       m.flight.position.set(v.pos[0], v.pos[1], v.pos[2]);
       const e = new (Object.getPrototypeOf(m.camera.rotation).constructor)(v.pitch, -v.yaw, 0, 'YXZ');
       m.flight.quaternion.setFromEuler(e);
       m.rig.snap();
     }, v);
     await page.waitForTimeout(300);
+    if (v.land) {
+      await page.keyboard.press('KeyL');
+      await page.waitForFunction(() => window.__mecha.flight.landed, null, { timeout: 20000 }).catch(() => problems.push('did not land: ' + v.name));
+      await page.waitForTimeout(3500);
+      await page.screenshot({ path: `${out}/${v.name}.png` });
+      await page.keyboard.press('KeyL');
+      await page.waitForTimeout(300);
+      continue;
+    }
     await page.keyboard.press('KeyP');
     await page.evaluate(() => (document.getElementById('photoBar').hidden = true));
     await page.evaluate((h) => (window.__mecha.mech.root.visible = !h), !!v.hideMech);

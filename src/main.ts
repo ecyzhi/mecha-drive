@@ -12,7 +12,7 @@ import { createSky } from './world/sky';
 import { createWorld, type Landmark } from './world/world';
 import { CloudPass, LightShaftPass, createCloudNoise } from './world/volumetric';
 import { Mech, PAINTS, type Paint } from './mech/mech';
-import { FlightModel } from './mech/flight';
+import { FlightModel, LANDING_RANGE } from './mech/flight';
 import { Trail } from './mech/trail';
 import { AudioEngine } from './audio/audio';
 import { Hud } from './ui/hud';
@@ -467,8 +467,10 @@ input.on('reset', () => state === 'flight' && startFlight(mode));
 input.on('mode', () => state === 'flight' && startFlight(mode === 'free' ? 'rings' : 'free'));
 input.on('land', () => {
   if (state !== 'flight') return;
+  if (autopilot) disengageAutopilot(false);
   if (flight.landed) flight.takeOff();
-  else if (!flight.tryLand(world)) hud.toast('Too high to land', 'Get within 140 m of an island');
+  else if (flight.approaching) flight.cancelLanding();
+  else if (!flight.startLanding(world)) hud.toast('Nothing to land on', `Fly over a summit or island, within ${LANDING_RANGE} m`);
 });
 canvas.addEventListener('pointerdown', () => audio.start());
 
@@ -477,8 +479,12 @@ flight.onEvent = (e) => {
   if (e === 'bump') {
     audio.thud();
     hud.toast('Impact', '', 0.9);
+  } else if (e === 'landing') {
+    hud.toast('Landing', 'Press L again to abort', 1.6);
+  } else if (e === 'landabort') {
+    hud.toast('Landing aborted', '', 1.2);
   } else if (e === 'land') {
-    hud.toast('Landed', 'Press L or throttle up to take off');
+    hud.toast('Landed', 'Drag to look around · L, Space or Shift to take off');
     audio.thud();
   } else if (e === 'takeoff') {
     audio.whoosh();
@@ -495,6 +501,8 @@ let fpsFrames = 0;
 let fpsTime = 0;
 let lowFpsTime = 0;
 let wasBoosting = false;
+let landCheck = 0;
+const landBtn = document.querySelector<HTMLElement>('[data-act="land"]');
 const sunDir = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 
@@ -549,13 +557,21 @@ function tick() {
       speed: flight.speed,
       rollRate: flight.rollRate,
       pitchRate: flight.pitchRate,
-      landed: flight.landed,
+      landed: flight.landed || (flight.approaching && flight.altitude(world) < 45),
     });
+  }
+
+  // Light up the Land button while there is ground within reach below.
+  if (state === 'flight' && (landCheck = (landCheck + 1) % 8) === 0) {
+    const canLand = flight.landed || flight.approaching || flight.altitude(world) <= LANDING_RANGE;
+    landBtn?.classList.toggle('on', canLand);
+    if (landBtn) landBtn.textContent = flight.landed ? 'Take off' : 'Land';
   }
 
   // Camera
   if (state === 'title') rig.mode = 'cinematic';
   rig.title = state === 'title';
+  rig.landed = flight.landed && state !== 'title';
   rig.update(dt, flight.position, flight.quaternion, flight.speed, boosting, input, (x, z) => world.groundAt(x, z));
 
   // Trails

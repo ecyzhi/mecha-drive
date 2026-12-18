@@ -144,6 +144,7 @@ tools/comfy/          ComfyUI workflow used for mech concept sheets (local only,
 3. Look at the images yourself. Typecheck passing says nothing about how the game looks.
 
 **Real-GPU screenshots** (`tools/look.cjs`)
+- Views `landed-temple` and `landed-island` press L and shoot the landed front view.
 - `node tools/look.cjs <outDir> <url> <quality> <sky> [tweakJS]`, for example `node tools/look.cjs shots/v1 http://localhost:5173/ high day`.
 - It launches Chromium on the real GPU (ANGLE D3D11), shoots the title, the chase camera and fixed poses (scenery, temple, mech close-ups), and prints the GPU name and the uncapped frame time.
 - `VIEWS=chase,mech-back` limits the run to some views. The optional `tweakJS` runs in the page before the shots, which is how to A/B a change (`"window.__mecha.passes.bloom.enabled=false"`).
@@ -217,7 +218,7 @@ Units are metres. Y is up and the start faces north (−Z).
   - Cloud floor at y = 20, which pushes you up.
   - Soft ceiling at 2600.
   - Boundary at 9000 m from the origin, which turns you back.
-  - Landing works within 140 m of an island top. Press **L**.
+  - Landing: press **L** (or the HUD's Land button, lit when there is ground in reach) within 900 m above a summit or island. The mech glides down and settles (`approaching`, then `landed`); flying low and slow onto the ground also lands. Landed, the camera swings to a front three-quarter view (`rig.landed`). L, Space, Shift or pulling up takes off.
 
 **Scenery**
 - **Temple summit:**

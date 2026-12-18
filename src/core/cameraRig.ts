@@ -16,6 +16,8 @@ export class CameraRig {
   photo = false;
   /** Title screen: frame the mech large, to the right of the logo. */
   title = false;
+  /** Standing on the ground: show the mech from the front, at a three-quarter angle. */
+  landed = false;
   private orbitYaw = 0;
   private orbitPitch = 0;
   private zoom = 1;
@@ -79,11 +81,17 @@ export class CameraRig {
       height = 2.4;
       lag = 9;
     }
+    if (this.landed && !this.photo && this.mode !== 'far') {
+      dist = 21;
+      height = 2;
+      lag = 2.5;
+    }
     dist *= this.zoom;
     height *= Math.sqrt(this.zoom);
 
     // A slight three-quarter angle shows off the mech's silhouette.
     let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0) + (this.mode === 'chase' || this.mode === 'close' ? 0.2 : 0);
+    if (this.landed && this.mode !== 'far') yaw += Math.PI - 0.55;
     let pitch = this.orbitPitch;
     if (this.mode === 'cinematic' && !this.photo) {
       yaw += 0.9 + Math.sin(this.t * 0.12) * 1.4;
@@ -105,7 +113,9 @@ export class CameraRig {
     if (g > -Infinity) desired.y = Math.max(desired.y, g + 3);
     desired.y = Math.max(desired.y, -20);
 
-    const lookAt = target.clone().addScaledVector(fwd, this.photo ? 0 : 12).add(new THREE.Vector3(0, 2, 0));
+    const lookAt = this.landed
+      ? target.clone().add(new THREE.Vector3(0, 5.5, 0))
+      : target.clone().addScaledVector(fwd, this.photo ? 0 : 12).add(new THREE.Vector3(0, 2, 0));
     if (this.title) {
       // Aim left of the mech so it sits in the right half of the frame, clear of the menu.
       const right = target.clone().sub(desired).cross(new THREE.Vector3(0, 1, 0)).normalize();

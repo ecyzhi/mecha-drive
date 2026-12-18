@@ -31,7 +31,7 @@ Everything is generated in code: the mech, the islands, the clouds, the music an
 | Shift / Z | Throttle up / down |
 | Space | Boost |
 | X | Air brake |
-| L | Land / take off |
+| L | Land on the summit or island below (within 900 m) / take off |
 | G | Autopilot tour |
 | Tab | Flight chart |
 | C | Change camera |
