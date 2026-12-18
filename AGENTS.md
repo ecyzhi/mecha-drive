@@ -168,7 +168,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 - Each round: `node tools/silhouette.cjs shots/trace/concept-mask.png <outDir>/mask.png <outDir>` lines each view up on the legs and prints the outline overlap (intersection over union) for the whole view, the legs and the rest, plus the total width of both outlines every 0.25 m. `overlay.png` shows white where they agree, red where only the concept is and blue where only ours is.
 - To size a part: trace our mask too (`node tools/trace.cjs <outDir>/mask.png <outDir>/ours.json`), then `node tools/spans.cjs shots/trace/concept.json <outDir>/ours.json <view 0|1|2> <shift>` prints both outlines' spans in metres per height. Use the shift `silhouette.cjs` printed.
 - The sheet is 62.5 px per metre with the ground at row 725. Its views are posed (knees lead, wings hang behind and lean back), so match the pose before blaming a part's size.
-- Last scores (front, side, back): 62%, 70%, 72%. They started at 53%, 56%, 69%. The wings, the front view's stance and the head crest are the largest remaining mismatches.
+- Last scores (front, side, back): 63%, 70%, 72%. They started at 53%, 56%, 69%. The wings, the front view's stance and the head crest are the largest remaining mismatches.
 
 **Debug hooks:** `window.__mecha = { flight, world, rig, startFlight, state(), passes: { cloudPass, shaftPass, bloom }, camera, mech }`.
 - A/B a pass: `__mecha.passes.cloudPass.enabled = false`.
@@ -202,7 +202,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 - Narrow helmet with cyan eyes, a gold V antenna and white rods behind.
 - Thighs full at the top, a narrow knee with a dark joint disc, a calf that swells and then pinches at the ankle, pointed feet with a raised heel.
 - Back: a raised metal housing with a cyan ring core, a gold chevron and two thrusters.
-- Wings: two navy blades a side with gold tips and leading edges, hinged on the upper back just inside each pauldron. Each trails a cyan energy sheet (`energyBlade`) in flight. Folded they hang down and out flat behind the back with the tips leaning back (broad from behind, a narrow diagonal from the side); open they fan flat.
+- Wings: two navy blades a side with gold tips and leading edges, hinged on a small navy axle on the upper back, tucked behind each pauldron. Each trails a cyan energy sheet (`energyBlade`) in flight. Folded they hang down and out flat behind the back with the tips leaning back (broad from behind, a narrow diagonal from the side); open they fan flat.
 - Standing pose: thighs a little forward and shins back so the knees lead, toes turned out.
 - Flight pose: legs trailing, knees bent, toes pointed back, arms tucked.
 
