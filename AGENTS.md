@@ -7,7 +7,7 @@ Read this before changing anything. It covers what the project is, how it is bui
 - **Mecha Drive** is a browser 3D flight game. You pilot a winged mech above a golden sea of clouds, between granite peaks, floating islands, a temple on a mountain top, a giant stone halo and stone bridges.
 - **Live:** https://ecyzhi.com/mecha-drive/. `https://ecyzhi.github.io/mecha-drive/` redirects there through the owner's custom domain.
 - **Repo:** `ecyzhi/mecha-drive` (public). The default branch is `main`.
-- **Everything is procedural.** There are no model, texture or audio files. Geometry, materials, shaders, music and sound effects are all generated in code. The only binary assets are `public/cover.jpg` (a game screenshot used for social previews) and `public/favicon.svg`. Keep it that way unless the owner says otherwise.
+- **Almost everything is procedural.** Geometry, materials, shaders, music and sound effects are generated in code. The exceptions are the mech's sculpted body, `public/mech/mech.glb` (made locally with ComfyUI, see section 7), `public/cover.jpg` (a game screenshot for social previews) and `public/favicon.svg`. The owner allowed generated assets for the mech on 2026-12-18; ask before adding other model or texture files.
 - **Inspiration.** The look is inspired by a sea-of-clouds mech flight demo ("Longwind" / changfeng). Names, world, mech design and code here are original. Don't copy another game's assets, characters, names or levels.
 
 ## 2. Stack and commands
@@ -46,7 +46,9 @@ src/style.css         Glass UI with a gold accent
 src/core/
   settings.ts         Saved settings (localStorage key 'mecha-drive.settings.v2'); default quality by device
   input.ts            Keyboard, mouse (virtual stick, orbit, zoom), gamepad, touch
-  cameraRig.ts        Chase / far / close / cinematic cameras, photo-mode orbit, speed-based FOV
+  cameraRig.ts        Chase / far / close / cinematic / landed cameras, photo-mode orbit, speed-based FOV.
+                      Smoothing is relative to the mech, so the chase stays 16 to 19 m behind at any speed
+  grade.ts            Final colour grade pass (split tone, saturation, black point, S-curve, vignette)
   noise.ts            mulberry32 RNG, value noise, fbm, small math helpers
 
 src/world/
@@ -54,16 +56,18 @@ src/world/
   sky.ts              Sky dome shader: 3-stop gradient, sun disc and glow, high cloud layer
   volumetric.ts       3D cloud noise, CloudPass (raymarched clouds + depth-aware upsample), LightShaftPass
   clouds.ts           Mesh cloud sea, wisps and billboard puffs (Low quality; the mesh sea also sits under the volumetrics)
-  mountains.ts        Distant ridge rings, granite pillar peaks with per-pixel granite shading
+  karst.ts            Stone-forest pillars (geometry, rock/moss shader, mist at the feet), chunked instanced forests
+  mountains.ts        Distant ridge rings (the old granite peak builder is still here but unused)
   island.ts           Floating islands (grassy top, rocky root), heightAt / rimRadius, scatter helper
-  temple.ts           Temple on the summit terrace, instanced pines
+  temple.ts           Cloud Temple: terraces with marble balustrades, red-roofed halls, retaining wall
   bridge.ts           Arched stone footbridges with rails and lanterns
   landmarks.ts        Lantern spire (pagoda), Halo Arch, crystals, ruins
   waterfall.ts        Scrolling waterfall ribbons
   world.ts            World layout: tour route, temple, peaks, islands, bridges, trees, falls, landmarks, groundAt
 
 src/mech/
-  mech.ts             The mech model, paints and animation (see section 7)
+  mech.ts             The mech: coded wings, thrusters, paints and animation, plus the coded body as a fallback (see section 7)
+  mechModel.ts        Loads public/mech/mech.glb (skinned onto a small skeleton) and wings.glb, livery recolouring
   flight.ts           Arcade flight model, landing, collisions, bounds
   trail.ts            Wing-tip ribbon trails
 
@@ -71,6 +75,14 @@ src/ui/hud.ts         Compass, minimap, flight chart, landmark marker, toasts
 src/modes/ringRun.ts  Ring run (18 rings along the route) and timer formatting
 src/audio/audio.ts    Wind, engine, boost, ambient pads, chimes
 tools/shots.cjs       Headless screenshot and geometry check (section 6)
+tools/look.cjs        Real-GPU screenshots of fixed poses, plus frame timing (section 6)
+tools/turnaround.*    Dev-only page and script: the mech in front/side/back on grey, stacked under the concept sheet
+tools/trace.cjs       Cuts the mech's outline out of a turnaround image (concept sheet) as a mask and per-row spans
+tools/silhouette.cjs  Outline overlap score and overlay, concept vs our turnaround mask
+tools/spans.cjs       Concept vs ours outline spans in metres per height, for sizing parts
+tools/comfy/          ComfyUI workflows (local only): mech_turnaround / mech_4view make concept sheets;
+                      pixal3d_mech_api.json turns a 4-view sheet into the textured 3D mech
+tools/mech-asset.cjs  Converts the raw Pixal3D GLB into public/mech/mech.glb (JPEG textures, cyan cores, glow mask)
 ```
 
 ## 5. Rendering pipeline
@@ -90,14 +102,14 @@ tools/shots.cjs       Headless screenshot and geometry check (section 6)
 - The pass order is fixed:
 
   ```
-  RenderPass -> CloudPass -> LightShaftPass -> UnrealBloomPass -> OutputPass
+  RenderPass -> CloudPass -> LightShaftPass -> UnrealBloomPass -> OutputPass -> grade
   ```
 
 - The scene renders into a HalfFloat target with a **Float depth texture**.
 - `CloudPass` raymarches the clouds into a low-res buffer, then composites them over the scene with a bilateral (depth-weighted) upsample. That keeps the mech and peak silhouettes sharp.
 - The composite also writes a **visible-sky mask into alpha**. `LightShaftPass` uses that mask to blur sunlight through gaps.
 - Tone mapping and colour space happen in `OutputPass`. Custom shaders include `<tonemapping_fragment>` and `<colorspace_fragment>`, but these are no-ops while rendering into a render target.
-- The cloud composite replaces NaN or Inf scene pixels with black. Without that, bloom would smear one bad pixel across the whole frame.
+- The cloud composite replaces NaN or Inf scene pixels with black, and clamps scene colour to 4.0. Without that, bloom would smear one bad pixel (or a sun glint on the mech's clearcoat) across the whole frame.
 
 **Low quality**
 - Renders directly with `renderer.render`. No post-processing, no shadows. It uses the mesh cloud sea, wisps and puffs.
@@ -139,7 +151,27 @@ tools/shots.cjs       Headless screenshot and geometry check (section 6)
 2. Run `node tools/shots.cjs shots high`. It writes title, chase and two mech close-ups, and prints the mech's triangle count. It exits non-zero on page errors or bad vertices.
 3. Look at the images yourself. Typecheck passing says nothing about how the game looks.
 
+**Real-GPU screenshots** (`tools/look.cjs`)
+- Views `landed-temple` and `landed-island` press L and shoot the landed front view.
+- `node tools/look.cjs <outDir> <url> <quality> <sky> [tweakJS]`, for example `node tools/look.cjs shots/v1 http://localhost:5173/ high day`.
+- It launches Chromium on the real GPU (ANGLE D3D11), shoots the title, the chase camera and fixed poses (scenery, temple, mech close-ups), and prints the GPU name and the uncapped frame time.
+- `VIEWS=chase,mech-back` limits the run to some views. The optional `tweakJS` runs in the page before the shots, which is how to A/B a change (`"window.__mecha.passes.bloom.enabled=false"`).
+- On the full scene SwiftShader is too slow for `tools/shots.cjs` to finish loading; use `look.cjs` on a machine with a GPU.
+
 The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader with `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`.
+
+**Mech turnaround** (`tools/turnaround.html`, `.ts`, `.cjs`)
+- With the dev server running, `node tools/turnaround.cjs <outDir>` writes `turnaround.png` (front three-quarter, left profile, back on grey, with ambient occlusion), `flight.png` (the same in the flight pose), `mask.png` (our outline, white on black) and `compare.png` (the concept sheet on top, ours below).
+- The concept sheet is not in the repo: ask the owner for `mech-concept-turnaround.png` and put it at `shots/refs/`.
+- Judge mech changes on `compare.png`, with a fresh reviewer each round and no earlier scores to anchor on. Reviewers who score progress between rounds inflate the score.
+
+**Outline score** (`tools/trace.cjs`, `tools/silhouette.cjs`, `tools/spans.cjs`)
+- Use this before a reviewer: it is objective and cheap to rerun after every change.
+- Once: `node tools/trace.cjs shots/refs/mech-concept-turnaround.png shots/trace/concept.json shots/trace/concept-mask.png` cuts the concept's outline out of the grey.
+- Each round: `node tools/silhouette.cjs shots/trace/concept-mask.png <outDir>/mask.png <outDir>` lines each view up on the legs and prints the outline overlap (intersection over union) for the whole view, the legs and the rest, plus the total width of both outlines every 0.25 m. `overlay.png` shows white where they agree, red where only the concept is and blue where only ours is.
+- To size a part: trace our mask too (`node tools/trace.cjs <outDir>/mask.png <outDir>/ours.json`), then `node tools/spans.cjs shots/trace/concept.json <outDir>/ours.json <view 0|1|2> <shift>` prints both outlines' spans in metres per height. Use the shift `silhouette.cjs` printed.
+- The sheet is 62.5 px per metre with the ground at row 725. Its views are posed (knees lead, wings hang behind and lean back), so match the pose before blaming a part's size.
+- Last scores (front, side, back): 72%, 72%, 74%. The front view turns the mech 0.7 rad, the best fit to the sheet. Fresh reviewers scored 5/10 at 63%, 69%, 72% and 6/10 at 70%, 70%, 73%, so the remaining gap is mostly part shapes and finish, not outline. They started at 53%, 56%, 69%. The wings, the front view's stance and the head crest are the largest remaining mismatches.
 
 **Debug hooks:** `window.__mecha = { flight, world, rig, startFlight, state(), passes: { cloudPass, shaftPass, bloom }, camera, mech }`.
 - A/B a pass: `__mecha.passes.cloudPass.enabled = false`.
@@ -154,7 +186,21 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
   3. Compare with and without a pass.
 - The sandbox that built this could not reach the live site. Checks ran in the owner's desktop browser.
 
-## 7. The mech (`src/mech/mech.ts`)
+## 7. The mech (`src/mech/mech.ts`, `src/mech/mechModel.ts`)
+
+**Sculpted body.** The body, arms, legs and head are a textured mesh, `public/mech/mech.glb` (60K triangles, about 4 MB). The wings, thrusters, flames, energy sheets and underglow stay coded. Until the GLB loads, or if it fails, the coded body (`shell`) shows instead. `Mech.ready` resolves once the swap is done; `tools/turnaround.ts` awaits it.
+
+How the GLB was made, all on the owner's PC (RTX 4060 Ti):
+1. `tools/comfy/qwen21_edit.json` (Qwen Image 2.1 Edit, already installed) takes the owner's concept sheet (`mech-concept-turnaround.png`, not in the repo) and redraws it without wings as straight front, left-profile and back views (seed 1234, 1536x768 out). This keeps the concept's own design; text-to-image sheets (`mech_4view.json`, z_image_turbo) kept inventing high heels, skirts and horns.
+2. The three figures are scaled by 4/3 and laid out on a 4096x1024 sheet as front, left, back, right (right = left mirrored), 1024 px per view, figure about 880 px tall. Put it in ComfyUI's input folder (on the owner's install `ComfyUI-Shared/input`) as `mech-4view-sheet-v3.png`.
+3. `tools/comfy/pixal3d_mech_api.json` (Pixal3D multi-view, TRELLIS.2 decoders; about 8.7 GB of models) builds the textured mesh, decimated to 60K faces with 2K baked textures. It is API format on purpose: comfy-cli's conversion of the UI template drops the `ImageCropV2` crop boxes and feeds the default 512 px corner crop for all four views.
+4. `node tools/mech-asset.cjs <raw.glb> public/mech/mech.glb` re-encodes the textures as JPEG, lifts the navy, turns green or pink glows cyan (pink is painted navy) and bakes an emissive mask for the core and eyes.
+
+**Sculpted wings.** `public/mech/wings.glb` (16K triangles) is a wing pair made the same way: `tools/comfy/qwen21_wing_edit.json` asks Qwen Image 2.1 Edit for the wings alone (front, edge-on and back) from a winged, straightened copy of the concept; that sheet is laid out as front, side, back, side mirrored (`wing-4view-sheet.png`) and run through the Pixal3D graph with `DecimateMesh` at 16000. `loadWingModel` keeps the +x blade, puts its root at the origin and its tip on +x at length 1, and `Mech.useWings` swaps it in for each coded blade (scaled to the blade's length; the coded blade stays as the fallback). Textures for both go through `tools/mech-asset.cjs`, which also evens out grey blotches on the pearl armour.
+
+`mechModel.ts` scales the mesh to 10 m, turns it to face −Z, and skins it by nearest bone segment (torso, head, shoulders, elbows, hips, knees, feet). The joint positions in source-mesh units are in `J` at the top; if the GLB is regenerated, re-measure them (slice the mesh by height). `Mech.update` still animates the coded joints; `poseModel` copies each joint's offset from the coded standing pose onto the bones, since the sculpt already stands. Paints recolour the texture's white, navy and gold through a shader hook, relative to the Seraph colours.
+
+**Coded body (fallback).**
 
 **Public API**, used by `main.ts`. Keep it stable:
 - `Mech`: `root`, `body`, `trailAnchors`, `setPaint(paint)`, `update(dt, MechState)`.
@@ -166,32 +212,39 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 - In flight, `body.rotation.x` is about −1.35 to −1.47. The back (+Z) then faces the sky and the head points forward.
 - The wings live in the body frame, in its back plane. In flight that plane is horizontal.
 
-**Design.** It matches the owner's reference sheets (ask the owner for them):
-- Slim pearl-white body with a navy chest edged in gold.
-- Large swept shoulder armour with gold-ringed joint discs.
-- Helmet with a V visor and tall swept antenna fins.
-- Thruster pack with a cyan core and three nozzles, plus calf thrusters.
-- Wings: a white arm and six long navy blades with gold edges. They hang folded when landed and fan open in flight.
-- Flight pose: legs trailing, knees bent, arms tucked.
+**Design.** It follows the owner's concept turnaround (ask the owner for it; see section 6):
+- About 10 m tall: small head, navy faceted chest with gold vents and a gold V collar, narrow dark waist, long legs.
+- Pearl-white armour plates over a dark frame, with gaps between plates.
+- Pauldrons: a rounded deltoid shell with a gold rim under a faceted wedge lofted outward from the collar that rises to a point, plus a gold-edged fin swept up, out and back. They sit below the helmet so it shows in profile.
+- Narrow helmet with cyan eyes, a gold V antenna and white rods behind.
+- Thighs full at the top, a narrow knee with a dark joint disc, a shin widest just under the knee that tapers and then flares into an ankle guard, and feet that slope down from a raised dark heel spike to a pointed toe.
+- Back: a raised metal housing with a cyan ring core, a gold chevron, two thrusters, navy wing-root housings on the shoulder blades and a white tail plate between the hips.
+- Wings: two navy blades a side with gold tips and leading edges, hinged on a small navy axle on the upper back, tucked behind each pauldron. Each trails a cyan energy sheet (`energyBlade`) in flight. Folded they hang down and out flat behind the back with the tips leaning back (broad from behind, a narrow diagonal from the side); open they fan flat.
+- Standing pose: thighs a little forward and shins back so the knees lead, toes turned out.
+- Flight pose: legs trailing, knees bent, toes pointed back, arms tucked.
 
-**Building blocks**
-- `plate(outline, depth, mat, bevel, { curve, curveAxis, pillow, coarse })`: extrudes a 2D outline. Curved or pillowed plates are tessellated (`TessellateModifier`), bent, and given creased normals (`mergeVertices` + `toCreasedNormals`). Zero normals are repaired, because they turn into NaN on the GPU.
-- `rimmed(...)`: a plate plus a thinner, slightly larger plate through its middle in gold. That is how every gold edge is made, and it shows from both sides.
-- `lathe(profile, mat)` and `thruster(parent, x, y, z, size, flameSize)` build turned parts and nozzles. `thruster` registers its flame for animation.
-- `box`, `strip` (glowing line from a to b), `at` (place and rotate), `mirror` (`scale.x *= s` for the left side).
-- `addPanelDetail(material, size, seam)` patches a material's shader with thin staggered panel seams. It runs on the primary and secondary paints.
+**Ground heights.** The body is modelled in ground heights: `Y(g) = g - LIFT` with `LIFT = 6.35`, and the body rises by `LIFT` when landed so the feet touch the ground.
+
+**Building blocks** (`src/mech/loft.ts` and helpers in `mech.ts`)
+- `loftGeometry(sections)`: a smooth part lofted through superellipse cross-sections running up +y (`Section`: `y, w, d, n, x, z, front, back, ridge, ridgeBack, outer`). Sections must ascend in y or the winding flips.
+- `plateGeometry(sections)` via `armour(...)`: a curved armour plate with thickness, covering an angle range of the loft. Angles: 0 = +x (outer), 90 = +z (back), 180 = −x, 270 = −z (front); keep `a1 > a0`. Build `arc(sections, ys, a0[], a1[], grow)` to pick the rows, and include the y of every bulge in `ys`, or the dark frame pokes through between rows.
+- Limbs are a dark frame loft (`scaled(sections, 0.84)`) with 2 or 3 armour plates over it.
+- `facet(mesh)` creases normals for hard-edged panels (chest, pauldrons); use it with a low `radial` count.
+- `band` (a ring hugging a loft) and `surfaceLine` (a gold line laid on a loft's front or back) for trim.
+- `plate`, `rimmed`, `lathe`, `joint`, `thruster`, `at` and `mirror` as before: extruded outlines, gold-edged plates, turned parts, dark joint discs, nozzles with animated flames, placement, and a mirrored group for the left side.
 
 **Gotchas**
-- Rotations aren't mirrored by a negative scale on the same object. Put rotations on a child of the mirrored group, as the wings do (`mount` is scaled, `pivot` rotates).
-- Every `Mesh` casts shadows except flames.
-- About 82k triangles. Watch this if you add parts: shadows double the cost.
+- Rotations aren't mirrored by a negative scale on the same object. Animated limbs use an unmirrored pivot (rotated by `update`) with a `mirror()` child holding the geometry. Wings use `mount` (scaled) → `sweep` → `pivot` → per-blade pivot and twist.
+- Keep clearcoat low (about 0.1). At 1.0 the sun glints on the pearl when it is backlit and bloom turns the mech into a glare.
+- Every `Mesh` casts shadows except flames and energy blades.
+- Tens of thousands of triangles. Watch this if you add parts: shadows double the cost.
 
 **Animation** (`update`)
 - Flames scale with thrust.
-- Wing spread eases between folded, open and boost. Feather angles interpolate between per-feather `folded` and `open` values.
-- Body lean and bob.
-- Legs: the hip trails and the knee bends. Arms tuck.
-- When landed, the body rises 6.25 so the feet touch the ground.
+- Wing spread eases between folded, open and boost. Blade angles interpolate between per-blade `folded` and `open` values; the sweep and twist ease from the folded hang to flat.
+- Energy sheets and the underglow light fade out when landed.
+- Body lean and bob; the head counter-pitches in flight.
+- Legs: the hip trails, the knee bends and the toes point back in flight. Arms tuck.
 
 ## 8. World layout (`src/world/world.ts`)
 
@@ -204,23 +257,22 @@ Units are metres. Y is up and the start faces north (−Z).
   - Cloud floor at y = 20, which pushes you up.
   - Soft ceiling at 2600.
   - Boundary at 9000 m from the origin, which turns you back.
-  - Landing works within 140 m of an island top. Press **L**.
+  - Landing: press **L** (or the HUD's Land button, lit when there is ground in reach) within 900 m above a summit or island. The mech glides down and settles (`approaching`, then `landed`); flying low and slow onto the ground also lands. Landed, the camera swings to a front three-quarter view (`rig.landed`). L, Space, Shift or pulling up takes off.
 
 **Scenery**
 - **Temple summit:**
-  - A flat-topped granite peak at (0, −600), 620 m high, with 4 satellite pillars.
-  - The temple faces south, with the pagoda on its terrace and a waterfall off its west side.
-- **Bridged islands:** three small islands east of the temple, about 430 to 560 m out and 385 to 525 m high. Bridges link the temple to the first island and the islands to each other. They are placed by `placeNear` to clear the temple's satellites.
+  - A flat-topped pillar at (0, −600), 620 m high, radius 235.
+  - The temple faces south. Its front terrace sits on the south rim (`rimRadius(π/2) × 1.1`) so the battered retaining wall shows on the cliff. The group is scaled 1.3. A waterfall pours off the west side.
+- **Stone forest** (`karst.ts`): the bridged summits east of the temple, a ring of massive pillars, up to 30 random clusters of 3 to 9 pillars capped below the tour route, and 110 low-detail pillars at 9.8 to 16.3 km. Pillar feet start at y = −420 and fade into mist under the cloud sea.
+- **Bridges** link the temple to the first bridged summit and the summits to each other.
+- **Forests:** trees cover every summit, some cling to cliff faces, and courtyard trees come from `createTemple().trees`. They are one chunked instanced forest (`createForest`).
 - **Landmark islands:**
   - Halo Arch: (−2400, 560, −2600), between two western islands.
   - Crystal Shelf: (2600, −2200).
   - Cascade Steps: three islands near (−2800, 750), with waterfalls.
   - Sun Shrine: (2400, 1650).
-- **Random scenery** uses a fixed seed (1337):
-  - 15 peak clusters at 1400 to 8400 m.
-  - 24 scattered islands.
-  - Both avoid the route, the landmarks and each other.
-- **Background:** distant ridge rings at radius 13.5, 19 and 26 km.
+- **Random scenery** uses a fixed seed (1337): pillar clusters and 12 scattered islands that avoid the route, the landmarks and each other.
+- **Background:** distant ridge rings at radius 20 and 26 km.
 
 **Collision**
 - `groundAt` and `Peak.radiusAt` / `summitAt` drive landing and collision. Peaks push the mech out sideways, and island undersides block it.
@@ -232,12 +284,14 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** It reads like the references from behind and above (the chase view), but it is still blocky from the front. The shoulders, chest and helmet are where the reference sheets have more curvature and layering. Lathe or curved-loft helpers would get closer than extrusions.
+1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The texture still has dark streaks on the back of the calves. The sculpt's skirt is longer than the concept's and its heels are high; regenerate the sheet to change design details rather than editing the mesh.
 2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
 5. **Mobile and low-end GPUs are untested on real devices.** Touch controls exist. Check that Low quality stays above 30 FPS.
 6. Possible additions the owner has shown interest in: stronger golden-hour mood (warmer key light, god rays through peaks), and more of the key-art composition (more bridges and terraces around the temple).
+7. **Title screen.** The mech is small and far away; frame it larger, beside the logo.
+8. **Frame-time spikes.** Median frame time is about 4 to 5 ms on an RTX 4060 Ti at 1280x720, but the 90th percentile spikes to 50 to 100 ms in headless runs. Check in a real browser whether that is hitching or a measurement artifact.
 
 ## 10. Conventions
 

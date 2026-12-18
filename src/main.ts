@@ -12,11 +12,12 @@ import { createSky } from './world/sky';
 import { createWorld, type Landmark } from './world/world';
 import { CloudPass, LightShaftPass, createCloudNoise } from './world/volumetric';
 import { Mech, PAINTS, type Paint } from './mech/mech';
-import { FlightModel } from './mech/flight';
+import { FlightModel, LANDING_RANGE } from './mech/flight';
 import { Trail } from './mech/trail';
 import { AudioEngine } from './audio/audio';
 import { Hud } from './ui/hud';
 import { RingRun, formatTime } from './modes/ringRun';
+import { createGradePass } from './core/grade';
 
 // Make the built-in fog match the custom shaders' softer curve.
 THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace(
@@ -47,10 +48,13 @@ composer.addPass(new RenderPass(scene, camera));
 const cloudPass = new CloudPass(camera, createCloudNoise(64));
 composer.addPass(cloudPass);
 const shaftPass = new LightShaftPass(camera);
+shaftPass.strength = 1.05;
 composer.addPass(shaftPass);
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.4, 0.5, 0.95);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+const grade = createGradePass();
+composer.addPass(grade);
 // Step budget, step growth with distance, and cloud buffer resolution per graphics level.
 const CLOUD_QUALITY: Record<Quality, [number, number, number]> = {
   low: [0, 0, 0.5],
@@ -88,7 +92,7 @@ sun.shadow.camera.far = 1600;
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.6;
 scene.add(sun, sun.target);
-const hemi = new THREE.HemisphereLight('#bcd6f0', '#5d6a62', 1.1);
+const hemi = new THREE.HemisphereLight('#bcd6f0', '#5d6a62', 0.75);
 scene.add(hemi);
 const sky = createSky();
 scene.add(sky);
@@ -129,7 +133,7 @@ function applyQuality(q: Quality) {
   const fancy = q !== 'low';
   bloom.enabled = fancy;
   bloom.strength = q === 'ultra' ? 0.55 : 0.4;
-  bloom.threshold = 1.25; // bright cloud tops should not haze the whole frame
+  bloom.threshold = 1.8; // bright cloud tops should not haze the whole frame
   cloudPass.enabled = fancy;
   shaftPass.enabled = fancy;
   cloudPass.setQuality(...CLOUD_QUALITY[q]);
@@ -463,8 +467,10 @@ input.on('reset', () => state === 'flight' && startFlight(mode));
 input.on('mode', () => state === 'flight' && startFlight(mode === 'free' ? 'rings' : 'free'));
 input.on('land', () => {
   if (state !== 'flight') return;
+  if (autopilot) disengageAutopilot(false);
   if (flight.landed) flight.takeOff();
-  else if (!flight.tryLand(world)) hud.toast('Too high to land', 'Get within 140 m of an island');
+  else if (flight.approaching) flight.cancelLanding();
+  else if (!flight.startLanding(world)) hud.toast('Nothing to land on', `Fly over a summit or island, within ${LANDING_RANGE} m`);
 });
 canvas.addEventListener('pointerdown', () => audio.start());
 
@@ -473,8 +479,15 @@ flight.onEvent = (e) => {
   if (e === 'bump') {
     audio.thud();
     hud.toast('Impact', '', 0.9);
+  } else if (e === 'landing') {
+    hud.toast('Landing', 'Press L again to abort', 1.6);
+  } else if (e === 'landabort') {
+    hud.toast('Landing aborted', '', 1.2);
   } else if (e === 'land') {
-    hud.toast('Landed', 'Press L or throttle up to take off');
+    // Turn to face the sun so the landed camera, in front of the mech, sees it lit.
+    sunDirection(SKY_PRESETS[settings.sky], tmp);
+    flight.faceHeading = Math.atan2(tmp.x, -tmp.z);
+    hud.toast('Landed', 'Drag to look around · L, Space or Shift to take off');
     audio.thud();
   } else if (e === 'takeoff') {
     audio.whoosh();
@@ -491,6 +504,8 @@ let fpsFrames = 0;
 let fpsTime = 0;
 let lowFpsTime = 0;
 let wasBoosting = false;
+let landCheck = 0;
+const landBtn = document.querySelector<HTMLElement>('[data-act="land"]');
 const sunDir = new THREE.Vector3();
 const tmp = new THREE.Vector3();
 
@@ -545,12 +560,23 @@ function tick() {
       speed: flight.speed,
       rollRate: flight.rollRate,
       pitchRate: flight.pitchRate,
-      landed: flight.landed,
+      landed: flight.landed || (flight.approaching && flight.altitude(world) < 45),
     });
+  }
+
+  // Light up the Land button while there is ground within reach below.
+  if (state === 'flight' && (landCheck = (landCheck + 1) % 8) === 0) {
+    const canLand = flight.landed || flight.approaching || flight.altitude(world) <= LANDING_RANGE;
+    landBtn?.classList.toggle('on', canLand);
+    if (landBtn) landBtn.textContent = flight.landed ? 'Take off' : 'Land';
+    // No aiming while standing: the reticle would sit on the mech.
+    document.body.classList.toggle('landed', flight.landed);
   }
 
   // Camera
   if (state === 'title') rig.mode = 'cinematic';
+  rig.title = state === 'title';
+  rig.landed = flight.landed && state !== 'title';
   rig.update(dt, flight.position, flight.quaternion, flight.speed, boosting, input, (x, z) => world.groundAt(x, z));
 
   // Trails
@@ -668,7 +694,7 @@ function boot() {
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
-  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom }, camera, mech };
+  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom, grade }, camera, mech };
 }
 
 requestAnimationFrame(() => setTimeout(boot, 30));

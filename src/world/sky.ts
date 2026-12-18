@@ -41,9 +41,11 @@ void main() {
   float h = dir.y;
   // Three stops so warm horizons and blue zeniths meet in a soft neutral, not mauve.
   float up = clamp(h, 0.0, 1.0);
-  float lum = dot(mix(uHorizon, uZenith, 0.4), vec3(0.3, 0.5, 0.2));
-  vec3 mid = lum * vec3(0.98, 1.0, 1.04);
-  vec3 col = mix(mix(uHorizon, mid, smoothstep(0.0, 0.2, up)), uZenith, smoothstep(0.1, 0.8, up));
+  // Mid stop: a clean light blue between the hazy horizon and the deep zenith.
+  vec3 mid = mix(uHorizon, uZenith, 0.5);
+  float lum = dot(mid, vec3(0.3, 0.5, 0.2));
+  mid = mix(vec3(lum), mid, 1.15);
+  vec3 col = mix(mix(uHorizon, mid, smoothstep(0.0, 0.14, up)), uZenith, smoothstep(0.08, 0.55, up));
 
   // A warm band hugging the horizon, brightest toward the sun.
   float mu = dot(dir, uSunDir);
@@ -63,7 +65,7 @@ void main() {
     vec2 uv = dir.xz / (h + 0.08) * 0.9 + vec2(uTime * 0.004, uTime * 0.0015);
     float c = fbm(uv * 1.4);
     float c2 = fbm(uv * 3.1 + 4.0);
-    float cover = smoothstep(0.56, 0.84, c * 0.75 + c2 * 0.35);
+    float cover = smoothstep(0.64, 0.9, c * 0.75 + c2 * 0.35);
     float thick = smoothstep(0.55, 0.95, c);
     vec3 lit = mix(mix(uCloudShade, uHorizon, 0.35), uCloudLit, 0.6 + 0.4 * (1.0 - thick));
     lit += uSunColor * pow(m, 4.0) * 0.6 * (1.0 - thick * 0.6);

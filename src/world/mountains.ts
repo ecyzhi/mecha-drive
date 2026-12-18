@@ -112,9 +112,8 @@ function buildRange(radius: number, height: number, seed: number, haze: number, 
 
 export function createDistantRanges(): THREE.Group {
   const g = new THREE.Group();
-  g.add(buildRange(26000, 4200, 3, 0.55, '#6d7390'));
-  g.add(buildRange(19000, 3000, 7, 0.32, '#5c5f72'));
-  g.add(buildRange(13500, 1900, 11, 0.12, '#4c4b55'));
+  g.add(buildRange(26000, 3600, 3, 0.55, '#6d7390'));
+  g.add(buildRange(20000, 2400, 7, 0.38, '#5c6272'));
   return g;
 }
 

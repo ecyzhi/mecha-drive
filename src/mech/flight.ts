@@ -7,7 +7,10 @@ const X = new THREE.Vector3(1, 0, 0);
 const Y = new THREE.Vector3(0, 1, 0);
 const Z = new THREE.Vector3(0, 0, 1);
 
-export type FlightEvent = 'bump' | 'land' | 'takeoff' | 'cloudfloor' | 'boundary' | 'boost';
+export type FlightEvent = 'bump' | 'land' | 'landing' | 'landabort' | 'takeoff' | 'cloudfloor' | 'boundary' | 'boost';
+
+/** How high above a summit or island the landing approach can start, in metres. */
+export const LANDING_RANGE = 900;
 
 /** Arcade flight model: bank-to-turn, throttle, boost and landing. */
 export class FlightModel {
@@ -18,6 +21,10 @@ export class FlightModel {
   boostEnergy = 1;
   boosting = false;
   landed = false;
+  /** Gliding down to land after L was pressed. */
+  approaching = false;
+  /** Heading (radians) to turn to while standing, e.g. to face the light; null when idle. */
+  faceHeading: number | null = null;
   pitchRate = 0;
   rollRate = 0;
   yawRate = 0;
@@ -38,6 +45,7 @@ export class FlightModel {
     this.speed = 90;
     this.throttle = 0.55;
     this.landed = false;
+    this.approaching = false;
     this.pitchRate = this.rollRate = this.yawRate = 0;
     this.boostEnergy = 1;
   }
@@ -60,9 +68,18 @@ export class FlightModel {
     if (this.landed) {
       this.speed = 0;
       // Turn on the spot while standing.
-      this.quaternion.premultiply(this.tmpQ.setFromAxisAngle(Y, -(input.roll + input.yaw) * dt * 1.2));
+      const turn = input.roll + input.yaw;
+      if (Math.abs(turn) > 0.05) this.faceHeading = null;
+      this.quaternion.premultiply(this.tmpQ.setFromAxisAngle(Y, -turn * dt * 1.2));
+      if (this.faceHeading !== null) this.quaternion.slerp(this.tmpQ.setFromAxisAngle(Y, -this.faceHeading), damp(2, dt));
       this.boostEnergy = Math.min(1, this.boostEnergy + dt * 0.3);
-      if (input.pitch > 0.3 || input.boost || this.throttle > 0.7) this.takeOff();
+      // Take off on a deliberate input, not on a throttle that was already high when landing.
+      if (input.pitch > 0.3 || input.boost || input.throttle > 0.5) this.takeOff();
+      return;
+    }
+
+    if (this.approaching) {
+      this.approach(dt, input, world);
       return;
     }
 
@@ -112,6 +129,7 @@ export class FlightModel {
 
   takeOff() {
     if (!this.landed) return;
+    this.faceHeading = null;
     this.landed = false;
     this.speed = 55;
     this.throttle = Math.max(this.throttle, 0.6);
@@ -120,11 +138,63 @@ export class FlightModel {
     this.onEvent('takeoff');
   }
 
+  /** Height above the ground below, or Infinity when there is only cloud. */
+  altitude(world: World): number {
+    const g = world.groundAt(this.position.x, this.position.z);
+    return g === -Infinity ? Infinity : this.position.y - g;
+  }
+
+  /** Start a landing approach if there is ground below within reach. */
+  startLanding(world: World): boolean {
+    if (this.altitude(world) > LANDING_RANGE) return false;
+    this.approaching = true;
+    this.onEvent('landing');
+    return true;
+  }
+
+  cancelLanding() {
+    if (!this.approaching) return;
+    this.approaching = false;
+    this.onEvent('landabort');
+  }
+
+  /** Glide down: level out, slow to a hover and settle onto the ground below. */
+  private approach(dt: number, input: FlightInput, world: World) {
+    if (input.boost || input.pitch > 0.5) {
+      this.cancelLanding();
+      return;
+    }
+    const g = world.groundAt(this.position.x, this.position.z);
+    if (g === -Infinity) {
+      this.cancelLanding();
+      return;
+    }
+    // Keep the heading and let the player turn; drop pitch and bank.
+    const h = this.heading - (input.roll + input.yaw) * dt * 0.8;
+    this.quaternion.slerp(this.tmpQ.setFromAxisAngle(Y, -h), damp(2.5, dt));
+    this.pitchRate = this.rollRate = this.yawRate = 0;
+    const alt = this.position.y - g;
+    // Bleed off speed quickly so the mech settles almost straight down onto the spot below.
+    this.speed += (Math.min(35, 3 + alt * 0.1) - this.speed) * damp(2.5, dt);
+    const flat = this.tmpV.set(this.forward.x, 0, this.forward.z).normalize();
+    this.position.addScaledVector(flat, this.speed * dt);
+    this.position.y -= Math.min(Math.max(alt * 1.3, 6), 140) * dt;
+    const g2 = world.groundAt(this.position.x, this.position.z);
+    if (g2 > -Infinity && this.position.y - g2 < 0.6) this.touchDown(g2);
+  }
+
   /** Try to land on the ground below, if any is close enough. */
   tryLand(world: World): boolean {
     const g = world.groundAt(this.position.x, this.position.z);
     if (g === -Infinity || this.position.y - g > 140) return false;
+    this.touchDown(g);
+    return true;
+  }
+
+  private touchDown(g: number) {
+    this.approaching = false;
     this.landed = true;
+    this.throttle = Math.min(this.throttle, 0.3);
     this.position.y = g;
     // Keep only heading.
     const h = this.heading;
@@ -132,7 +202,6 @@ export class FlightModel {
     this.speed = 0;
     this.pitchRate = this.rollRate = 0;
     this.onEvent('land');
-    return true;
   }
 
   private collide(world: World, dt: number, input: FlightInput) {
