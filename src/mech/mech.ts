@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, surfaceZ, type LoftOpts, type Section } from './loft';
+import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
   id: string;
@@ -57,6 +57,47 @@ interface Blade {
 const lerp = THREE.MathUtils.lerp;
 
 /**
+ * Patch a material with thin, staggered panel seams in object space, so broad armour reads
+ * as plating instead of smooth plastic. size is the panel width in metres.
+ */
+function addPanelSeams(mat: THREE.MeshStandardMaterial, size: number, seam: number, aspect = 0.7) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uPanel = { value: size };
+    sh.uniforms.uSeam = { value: seam };
+    sh.uniforms.uAspect = { value: aspect };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nvarying vec3 vObjN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;\nvObjN = normal;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vObjPos;
+varying vec3 vObjN;
+uniform float uPanel;
+uniform float uSeam;
+uniform float uAspect;
+float panelHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+  vec3 an = abs(normalize(vObjN));
+  vec2 pc = an.x > an.y && an.x > an.z ? vObjPos.zy : (an.y > an.z ? vObjPos.xz : vObjPos.xy);
+  vec2 g = pc / vec2(uPanel * uAspect, uPanel);
+  g.x += panelHash(vec2(floor(g.y), 3.0)) * 0.9;
+  vec2 f = abs(fract(g) - 0.5);
+  vec2 fw = fwidth(g);
+  float edge = 0.5 - max(f.x, f.y);
+  float aa = max(fw.x, fw.y);
+  float panelLine = (1.0 - smoothstep(0.006, 0.006 + aa * 1.2, edge)) * (1.0 - smoothstep(0.08, 0.25, aa));
+  diffuseColor.rgb *= 1.0 - panelLine * uSeam;`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.85, panelLine);');
+  };
+}
+
+/**
  * Standing height from the soles to the top of the helmet is 10 m. Parts are laid out in
  * "ground" heights (0 at the soles) and placed in the body frame with Y(): when landed the
  * body rises by LIFT so the soles touch the ground.
@@ -104,6 +145,8 @@ export class Mech {
         side: THREE.DoubleSide,
       }),
     };
+    addPanelSeams(this.m.primary as THREE.MeshStandardMaterial, 1.1, 0.35);
+    addPanelSeams(this.m.secondary as THREE.MeshStandardMaterial, 1.0, 0.3);
     this.build();
     this.light = new THREE.PointLight('#7fd8ff', 30, 40, 2);
     this.light.position.set(0, 1.5, 3);
@@ -126,6 +169,20 @@ export class Mech {
   private facet<T extends THREE.Mesh>(m: T, angle = 0.4): T {
     m.geometry = toCreasedNormals(m.geometry, angle);
     return m;
+  }
+
+  /** An armour plate split into separate panels at the given heights, with small gaps between. */
+  private armourCut(sections: Section[], cuts: number[], mat: MatKey = 'primary', thick = 0.07, gap = 0.06) {
+    const g = new THREE.Group();
+    const ys = [sections[0].y, ...cuts, sections[sections.length - 1].y];
+    for (let i = 0; i < ys.length - 1; i++) {
+      const y0 = ys[i] + (i > 0 ? gap / 2 : 0);
+      const y1 = ys[i + 1] - (i < ys.length - 2 ? gap / 2 : 0);
+      const mid = sections.filter((p) => p.y > y0 + 0.03 && p.y < y1 - 0.03);
+      const sub = [sectionAtY(sections, y0), ...mid, sectionAtY(sections, y1)];
+      g.add(new THREE.Mesh(plateGeometry(sub, { thick }), this.m[mat]));
+    }
+    return g;
   }
 
   /** A thin band hugging a lofted part between section parameters u0 and u1. */
@@ -549,7 +606,7 @@ export class Mech {
       { y: -0.08, w: 0.6, d: 0.6, n: 3, x: 0.03 },
     ];
     elbow.add(this.loft(scaled(fore, 0.84), 'frame'));
-    elbow.add(this.armour(arc(fore, [-1.4, -1.0, -0.5, -0.12], [-80, -84, -86, -80], [100, 104, 106, 100])));
+    elbow.add(this.armourCut(arc(fore, [-1.4, -1.0, -0.5, -0.12], [-80, -84, -86, -80], [100, 104, 106, 100]), [-0.72]));
     elbow.add(this.armour(arc(fore, [-1.3, -0.9, -0.4, -0.18], [114, 112, 112, 116], [250, 256, 258, 252])));
     elbow.add(this.band(fore, 0.9, 1.05, 0.02));
     // Dark fist and thumb.
@@ -585,8 +642,8 @@ export class Mech {
     ];
     // Dark frame inside, with front, outer and back plates over it and gaps between.
     M.add(this.loft(scaled(thigh, 0.84), 'frame', { radial: 32 }));
-    M.add(this.armour(arc(thigh, [-2.05, -1.5, -0.9, -0.55, -0.3, -0.1], [222, 210, 202, 198, 196, 196], [318, 330, 338, 340, 342, 342])));
-    M.add(this.armour(arc(thigh, [-1.85, -1.2, -0.55, -0.15], [-20, -18, -16, -14], [62, 70, 72, 70])));
+    M.add(this.armourCut(arc(thigh, [-2.05, -1.5, -0.9, -0.55, -0.3, -0.1], [222, 210, 202, 198, 196, 196], [318, 330, 338, 340, 342, 342]), [-1.7]));
+    M.add(this.armourCut(arc(thigh, [-1.85, -1.2, -0.55, -0.15], [-20, -18, -16, -14], [62, 70, 72, 70]), [-1.0]));
     M.add(this.armour(arc(thigh, [-2.0, -1.2, -0.55, -0.3, -0.1], [82, 84, 84, 84, 84], [176, 180, 182, 182, 182])));
     // Gold seam sweeping down the outer front of the thigh.
     this.surfaceLine(M, thigh, [[-0.35, 0.4], [-0.95, 0.32], [-1.55, 0.16], [-1.95, 0.1]], -1, 0.035);
@@ -605,8 +662,12 @@ export class Mech {
     ];
     knee.add(this.loft(scaled(shin, 0.84), 'frame', { radial: 32 }));
     // Front guard narrowing to a point under the knee, and a calf shell around the outside and back.
-    knee.add(this.armour(arc(shin, [-2.62, -2.2, -1.6, -0.8, -0.25, -0.05], [194, 198, 204, 206, 220, 244], [346, 342, 336, 334, 320, 296])));
-    knee.add(this.armour(arc(shin, [-2.62, -2.0, -1.6, -1.2, -0.5, -0.18], [-18, -18, -20, -20, -16, -10], [200, 200, 198, 198, 194, 184])));
+    knee.add(this.armourCut(arc(shin, [-2.62, -2.2, -1.6, -0.8, -0.25, -0.05], [194, 198, 204, 206, 220, 244], [346, 342, 336, 334, 320, 296]), [-2.25, -0.55]));
+    knee.add(this.armourCut(arc(shin, [-2.62, -2.0, -1.6, -1.2, -0.5, -0.18], [-18, -18, -20, -20, -16, -10], [200, 200, 198, 198, 194, 184]), [-0.95]));
+    // Dark mechanism behind the knee, and three vent slits across the back of the calf.
+    knee.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.26), this.m.frame), 0, 0.02, 0.3));
+    knee.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 10), this.m.metal), 0.16, -0.35, 0.4, 0.2));
+    for (let i = 0; i < 3; i++) this.surfaceLine(knee, shin, [[-1.35 - i * 0.14, -0.18], [-1.35 - i * 0.14, 0.18]], 1, 0.05, 'frame');
     this.surfaceLine(knee, shin, [[-0.3, 0.18], [-1.1, 0.24], [-2.1, 0.14]], -1, 0.035);
     const foot = new THREE.Group();
     foot.position.set(0.02, -2.67, 0);
@@ -802,9 +863,9 @@ export class Mech {
     for (const leg of this.legs) {
       // Standing: feet planted wide, knees nearly straight, toes turned out (the mirror flips the turn).
       const stand = leg.side < 0 ? 0.05 : 0.1;
-      leg.hip.rotation.x += ((s.landed ? stand : -0.3 - sweep * 0.08) - leg.hip.rotation.x) * k(3);
+      leg.hip.rotation.x += ((s.landed ? stand : 0.05 - sweep * 0.05) - leg.hip.rotation.x) * k(3);
       leg.hip.rotation.z += ((s.landed ? leg.side * 0.2 : leg.side * 0.06) - leg.hip.rotation.z) * k(3);
-      leg.knee.rotation.x += ((s.landed ? -stand * 1.6 : -0.45 - sweep * 0.1) - leg.knee.rotation.x) * k(3);
+      leg.knee.rotation.x += ((s.landed ? -stand * 1.6 : -0.15 - sweep * 0.05) - leg.knee.rotation.x) * k(3);
       leg.foot.rotation.y += ((s.landed ? -0.25 : 0) - leg.foot.rotation.y) * k(3);
       leg.foot.rotation.z += ((s.landed ? -0.2 : 0) - leg.foot.rotation.z) * k(3);
       // In flight the toes point back along the leg.

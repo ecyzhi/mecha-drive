@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * One cross-section of a lofted part, at height y. The outline is a superellipse:
@@ -212,28 +213,55 @@ export function bandGeometry(sections: Section[], u0: number, u1: number, grow: 
  * thickness. Outer and inner faces are smooth; the edges are crisp walls, so plates laid over
  * a dark frame read as separate pieces with sharp highlights along their borders.
  */
-export function plateGeometry(sections: Section[], o: { radial?: number; steps?: number; thick?: number } = {}) {
-  const K = o.radial ?? 20;
+export function plateGeometry(
+  sections: Section[],
+  o: { radial?: number; steps?: number; thick?: number; bevel?: number } = {},
+) {
+  const K0 = o.radial ?? 20;
   const steps = o.steps ?? 6;
   const t = o.thick ?? 0.06;
-  const R = (sections.length - 1) * steps + 1;
+  // Chamfer width along the surface: the border drops by most of the thickness over this
+  // distance, so every plate edge catches a thin highlight like machined armour.
+  const bev = o.bevel ?? Math.min(0.05, t * 0.8);
+  const spans = sections.length - 1;
+  const len = Math.abs(full(sections[spans]).y - full(sections[0]).y) || 1;
+  const eu = Math.min(0.2, (bev / len) * spans);
+  const us: number[] = [];
+  for (let r = 0; r <= spans * steps; r++) us.push(r / steps);
+  if (bev > 0) {
+    us.splice(1, 0, eu);
+    us.splice(us.length - 1, 0, spans - eu);
+  }
+  const R = us.length;
   const P: THREE.Vector3[][] = [];
   const Q: THREE.Vector3[][] = [];
   for (let r = 0; r < R; r++) {
-    const s = sampleSection(sections, r / steps);
+    const s = sampleSection(sections, us[r]);
     const inner = { ...s, w: Math.max(0.01, s.w - 2 * t), d: Math.max(0.01, s.d - 2 * t) };
+    const span = Math.abs(THREE.MathUtils.degToRad(s.a1 - s.a0)) * ((s.w + s.d) / 4) || 1;
+    const ek = Math.min(0.2, bev / span);
+    const fk: number[] = [];
+    for (let k = 0; k <= K0; k++) fk.push(k / K0);
+    if (bev > 0) {
+      fk.splice(1, 0, ek);
+      fk.splice(fk.length - 1, 0, 1 - ek);
+    }
     const pr: THREE.Vector3[] = [];
     const qr: THREE.Vector3[] = [];
-    for (let k = 0; k <= K; k++) {
-      const th = THREE.MathUtils.degToRad(s.a0 + ((s.a1 - s.a0) * k) / K);
+    for (let k = 0; k < fk.length; k++) {
+      const th = THREE.MathUtils.degToRad(s.a0 + (s.a1 - s.a0) * fk[k]);
       const [x, z] = ring(s, th);
       const [xi, zi] = ring(inner, th);
-      pr.push(new THREE.Vector3(x, s.y, z));
-      qr.push(new THREE.Vector3(xi, s.y, zi));
+      const edge = bev > 0 && (r === 0 || r === R - 1 || k === 0 || k === fk.length - 1);
+      const outer = new THREE.Vector3(x, s.y, z);
+      const inn = new THREE.Vector3(xi, s.y, zi);
+      pr.push(edge ? outer.lerp(inn, 0.6) : outer);
+      qr.push(inn);
     }
     P.push(pr);
     Q.push(qr);
   }
+  const K = P[0].length - 1;
   const pos: number[] = [];
   const idx: number[] = [];
   // A grid surface from a 2D array of points; flip reverses the winding.
@@ -291,5 +319,5 @@ export function plateGeometry(sections: Section[], o: { radial?: number; steps?:
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  return geo;
+  return bev > 0 ? toCreasedNormals(geo, 0.5) : geo;
 }
