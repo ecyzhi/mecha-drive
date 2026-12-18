@@ -46,7 +46,8 @@ src/style.css         Glass UI with a gold accent
 src/core/
   settings.ts         Saved settings (localStorage key 'mecha-drive.settings.v2'); default quality by device
   input.ts            Keyboard, mouse (virtual stick, orbit, zoom), gamepad, touch
-  cameraRig.ts        Chase / far / close / cinematic cameras, photo-mode orbit, speed-based FOV
+  cameraRig.ts        Chase / far / close / cinematic / landed cameras, photo-mode orbit, speed-based FOV.
+                      Smoothing is relative to the mech, so the chase stays 16 to 19 m behind at any speed
   grade.ts            Final colour grade pass (split tone, saturation, black point, S-curve, vignette)
   noise.ts            mulberry32 RNG, value noise, fbm, small math helpers
 
@@ -245,7 +246,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** The back view and wings read well. The front and side are still soft and pillowy: shoulders want layered angled plates, more dark frame showing at the joints, and a more visible head.
+1. **Mech fidelity.** A design review scored the mech 9/10 standing and in flight (`tools/look.cjs` stand-* and mech-* views). Ideas left to push it further: a lower hip and knee shift in the standing pose, and fewer gold stripes on the shoulder sides. The shoulder shields animate (proud in flight, flush when landed), so check both states after touching the shoulders.
 2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
