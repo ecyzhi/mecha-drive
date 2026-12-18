@@ -487,7 +487,7 @@ export class Mech {
       { y: -0.15, w: 1.44, d: 1.24, n: 5, x: 0.3, ridge: 0.22, outer: 1.12 },
       { y: 0.22, w: 1.3, d: 1.16, n: 4.5, x: 0.2, ridge: 0.2 },
       { y: 0.42, w: 0.95, d: 0.92, n: 3.6, x: 0.1 },
-      { y: 0.5, w: 0.4, d: 0.4, n: 2.6, x: 0.04 },
+      { y: 0.52, w: 0.06, d: 0.06, n: 2.2, x: 0.04 },
     ];
     S.add(this.armour(paul.map((p) => ({ ...p, a0: -118, a1: 118 })), 'primary', 0.09, 28));
     S.add(this.armour(arc(paul, [-0.58, -0.5], [-119, -119], [119, 119], 0.02), 'trim', 0.11, 28));
@@ -570,18 +570,17 @@ export class Mech {
     knee.add(this.at(this.plate([[-0.26, 0.22], [0.26, 0.22], [0.2, -0.18], [0, -0.32], [-0.2, -0.18]], 0.16, 'primary', 0.03, { pillow: 0.3, curve: 0.5 }), 0, 0.02, -0.4, -0.15));
     // Shin: a calf that swells at the back, a keel down the front and a boot that flares at the ankle.
     const shin: Section[] = [
-      { y: -2.66, w: 1.02, d: 1.04, n: 3.6, z: 0.02 },
-      { y: -2.3, w: 1.0, d: 1.04, n: 3.8, ridge: 0.2, z: 0.02 },
-      { y: -1.75, w: 0.84, d: 1.0, n: 3.6, ridge: 0.25, z: 0.05 },
-      { y: -1.0, w: 1.0, d: 1.24, n: 3.6, ridge: 0.2, z: 0.1, front: 0.85, back: 1.25, outer: 1.15 },
-      { y: -0.12, w: 0.68, d: 0.8, n: 3.2, z: 0.04 },
+      { y: -2.66, w: 0.8, d: 0.9, n: 3.4, z: 0.02 },
+      { y: -2.35, w: 0.72, d: 0.86, n: 3.4, ridge: 0.15, z: 0.02 },
+      { y: -1.6, w: 0.96, d: 1.18, n: 3.6, ridge: 0.22, z: 0.1, front: 0.85, back: 1.3, outer: 1.12 },
+      { y: -0.85, w: 0.84, d: 0.98, n: 3.6, ridge: 0.2, z: 0.05 },
+      { y: -0.12, w: 0.7, d: 0.82, n: 3.2, z: 0.04 },
     ];
     knee.add(this.loft(scaled(shin, 0.84), 'frame', { radial: 32 }));
     // Front guard narrowing to a point under the knee, and a calf shell around the outside and back.
     knee.add(this.armour(arc(shin, [-2.62, -2.2, -1.5, -0.8, -0.25, -0.05], [200, 205, 212, 214, 228, 250], [340, 335, 328, 326, 312, 290])));
     knee.add(this.armour(arc(shin, [-2.62, -2.0, -1.2, -0.5, -0.18], [-12, -12, -14, -10, -4], [190, 188, 186, 182, 172])));
     this.surfaceLine(knee, shin, [[-0.5, 0.3], [-1.1, 0.26], [-1.9, 0.36]], -1, 0.03);
-    knee.add(this.band(shin, 0.12, 0.3, 0.015));
     // Small dark detail at the back of the calf.
     knee.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.1), this.m.frame), 0, -0.95, 0.64));
     const foot = new THREE.Group();
@@ -736,7 +735,7 @@ export class Mech {
       f.mesh.scale.set(f.size, f.size * len, f.size);
       f.mesh.position.set(f.exit.x, f.exit.y - 2 * f.size * len, f.exit.z);
     }
-    this.light.intensity = 12 + thrust * 40;
+    this.light.intensity += ((s.landed ? 0 : 12 + thrust * 40) - this.light.intensity) * k(3);
 
     const sweep = THREE.MathUtils.clamp((s.speed - 60) / 160, 0, 1);
     const targetSpread = s.landed ? 0 : s.boost ? 1.12 : 1 - sweep * 0.18;
