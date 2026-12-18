@@ -486,7 +486,7 @@ export class Mech {
 
   private buildHead(B: THREE.Group) {
     const H = this.head;
-    H.position.set(0, Y(8.32), -0.2);
+    H.position.set(0, Y(8.45), -0.2);
     H.scale.set(1, 1, 1);
     B.add(H);
     H.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.36, 16), this.m.frame), 0, 0.08, 0.04));
@@ -494,11 +494,11 @@ export class Mech {
     // drawn out to a point.
     const helmet: Section[] = [
       { y: 0.2, w: 0.48, d: 0.6, n: 2.3, z: 0.02, front: 0.8 },
-      { y: 0.45, w: 0.64, d: 0.88, n: 2.4, z: 0.06, front: 0.85 },
-      { y: 0.74, w: 0.7, d: 1.04, n: 2.5, z: 0.1, back: 1.2 },
-      { y: 0.94, w: 0.6, d: 0.94, n: 2.4, z: 0.14, ridge: 0.3, ridgeBack: 0.2 },
-      { y: 1.07, w: 0.34, d: 0.62, n: 2.2, z: 0.18, ridge: 0.4 },
-      { y: 1.12, w: 0.06, d: 0.12, n: 2, z: 0.2 },
+      { y: 0.45, w: 0.7, d: 0.88, n: 2.4, z: 0.06, front: 0.85 },
+      { y: 0.74, w: 0.84, d: 1.04, n: 2.5, z: 0.1, back: 1.2 },
+      { y: 0.96, w: 0.76, d: 0.96, n: 2.4, z: 0.14, ridge: 0.3, ridgeBack: 0.2 },
+      { y: 1.1, w: 0.44, d: 0.66, n: 2.2, z: 0.18, ridge: 0.4 },
+      { y: 1.16, w: 0.06, d: 0.12, n: 2, z: 0.2 },
     ];
     H.add(this.loft(helmet, 'primary', { capTop: false, radial: 40 }));
     // Rear point of the helmet.
@@ -641,8 +641,8 @@ export class Mech {
     // Thigh: full at the top and front, narrowing to the knee.
     // Widths and depths measured off the concept sheet's back and side views.
     const thigh: Section[] = [
-      { y: -2.1, w: 0.68, d: 0.86, n: 2.45, x: 0.02, z: -0.04 },
-      { y: -1.78, w: 0.7, d: 0.88, n: 2.54, z: -0.06 },
+      { y: -2.1, w: 0.58, d: 0.74, n: 2.45, x: 0.02, z: -0.04 },
+      { y: -1.78, w: 0.64, d: 0.82, n: 2.54, z: -0.06 },
       { y: -1.28, w: 0.86, d: 1.12, n: 2.63, x: 0.03, ridge: 0.15, z: -0.08 },
       { y: -0.78, w: 0.96, d: 1.18, n: 2.72, x: 0.05, ridge: 0.18, outer: 1.1, z: -0.08 },
       { y: -0.1, w: 0.9, d: 1.0, n: 2.63, x: 0.05, z: -0.04 },
@@ -731,7 +731,7 @@ export class Mech {
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
       { L: 6.4, w: 1.5, z: 0.07, folded: 1.37, open: 0.5 },
-      { L: 5.6, w: 1.2, z: -0.07, folded: 1.52, open: 1.05 },
+      { L: 5.6, w: 1.2, z: -0.07, folded: 1.43, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
