@@ -75,6 +75,7 @@ src/modes/ringRun.ts  Ring run (18 rings along the route) and timer formatting
 src/audio/audio.ts    Wind, engine, boost, ambient pads, chimes
 tools/shots.cjs       Headless screenshot and geometry check (section 6)
 tools/look.cjs        Real-GPU screenshots of fixed poses, plus frame timing (section 6)
+tools/turnaround.*    Dev-only page and script: the mech in front/side/back on grey, stacked under the concept sheet
 tools/comfy/          ComfyUI workflow used for mech concept sheets (local only, not part of the game)
 ```
 
@@ -153,6 +154,11 @@ tools/comfy/          ComfyUI workflow used for mech concept sheets (local only,
 
 The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader with `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`.
 
+**Mech turnaround** (`tools/turnaround.html`, `.ts`, `.cjs`)
+- With the dev server running, `node tools/turnaround.cjs <outDir>` writes `turnaround.png` (front three-quarter, left profile, back on grey), `flight.png` (the same in the flight pose) and `compare.png` (the concept sheet on top, ours below).
+- The concept sheet is not in the repo: ask the owner for `mech-concept-turnaround.png` and put it at `shots/refs/`.
+- Judge mech changes on `compare.png`, with a fresh reviewer each round and no earlier scores to anchor on. Reviewers who score progress between rounds inflate the score.
+
 **Debug hooks:** `window.__mecha = { flight, world, rig, startFlight, state(), passes: { cloudPass, shaftPass, bloom }, camera, mech }`.
 - A/B a pass: `__mecha.passes.cloudPass.enabled = false`.
 - Pose the mech: set `__mecha.flight.position` and `.quaternion`, then press **P** (photo mode). That freezes the simulation, so every A/B shot shows the same frame.
@@ -178,35 +184,38 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 - In flight, `body.rotation.x` is about −1.35 to −1.47. The back (+Z) then faces the sky and the head points forward.
 - The wings live in the body frame, in its back plane. In flight that plane is horizontal.
 
-**Design.** It matches the owner's reference sheets (ask the owner for them):
-- Slim pearl-white body with a navy chest edged in gold.
-- Large swept shoulder armour with gold-ringed joint discs.
-- Falcon helmet with a single cyan visor slit and blade fins swept straight back (deliberately not a V-fin face).
-- Thruster pack with a gold-ringed cyan core and three nozzles, plus slim calf thrusters.
-- Wings: a white arm and six navy spines with gold leading edges, each trailing a translucent cyan energy blade (`energyBlade`, additive vertex-coloured sheet). They hang folded when landed and fan open in flight.
-- Flight pose: legs trailing, knees bent, arms tucked.
+**Design.** It follows the owner's concept turnaround (ask the owner for it; see section 6):
+- About 10 m tall: small head, navy faceted chest with gold vents and a gold V collar, narrow dark waist, long legs.
+- Pearl-white armour plates over a dark frame, with gaps between plates.
+- Angular pauldrons with one fin swept up, out and back.
+- Narrow helmet with cyan eyes, a gold V antenna and white rods behind.
+- Thighs full at the top, a narrow knee with a dark joint disc, a calf that swells and then pinches at the ankle, pointed feet with a raised heel.
+- Back: a raised metal housing with a cyan ring core, a gold chevron and two thrusters.
+- Wings: two broad navy blades a side with gold tips and leading edges, hinged high behind the shoulders. Each trails a cyan energy sheet (`energyBlade`) in flight. Folded they hang down and out, angled to show their face; open they fan flat.
+- Flight pose: legs trailing, knees bent, toes pointed back, arms tucked.
 
-**Building blocks**
-- `shell(w, h, d, mat, { n, top, bottom, topD, bend, shear, flatBack })`: a superellipsoid armour shell that can taper, bend back and shear. Most of the body is built from these.
-- `trimmed(...)`: a shell with a thin gold copy behind it, for gold edges on shells.
-- `plate(outline, depth, mat, bevel, { curve, curveAxis, pillow, coarse })`: extrudes a 2D outline. Curved or pillowed plates are tessellated (`TessellateModifier`), bent, and given creased normals (`mergeVertices` + `toCreasedNormals`). Zero normals are repaired, because they turn into NaN on the GPU.
-- `rimmed(...)`: a plate plus a thinner, slightly larger plate through its middle in gold. That is how every gold edge is made, and it shows from both sides.
-- `lathe(profile, mat)` and `thruster(parent, x, y, z, size, flameSize)` build turned parts and nozzles. `thruster` registers its flame for animation.
-- `strip` (glowing line from a to b), `at` (place and rotate).
-- `addPanelDetail(material, size, seam)` patches a material's shader with thin staggered panel seams. It runs on the primary and secondary paints.
+**Ground heights.** The body is modelled in ground heights: `Y(g) = g - LIFT` with `LIFT = 6.35`, and the body rises by `LIFT` when landed so the feet touch the ground.
+
+**Building blocks** (`src/mech/loft.ts` and helpers in `mech.ts`)
+- `loftGeometry(sections)`: a smooth part lofted through superellipse cross-sections running up +y (`Section`: `y, w, d, n, x, z, front, back, ridge, ridgeBack, outer`). Sections must ascend in y or the winding flips.
+- `plateGeometry(sections)` via `armour(...)`: a curved armour plate with thickness, covering an angle range of the loft. Angles: 0 = +x (outer), 90 = +z (back), 180 = −x, 270 = −z (front); keep `a1 > a0`. Build `arc(sections, ys, a0[], a1[], grow)` to pick the rows, and include the y of every bulge in `ys`, or the dark frame pokes through between rows.
+- Limbs are a dark frame loft (`scaled(sections, 0.84)`) with 2 or 3 armour plates over it.
+- `facet(mesh)` creases normals for hard-edged panels (chest, pauldrons); use it with a low `radial` count.
+- `band` (a ring hugging a loft) and `surfaceLine` (a gold line laid on a loft's front or back) for trim.
+- `plate`, `rimmed`, `lathe`, `joint`, `thruster`, `at` and `mirror` as before: extruded outlines, gold-edged plates, turned parts, dark joint discs, nozzles with animated flames, placement, and a mirrored group for the left side.
 
 **Gotchas**
-- Rotations aren't mirrored by a negative scale on the same object. Put rotations on a child of the mirrored group, as the wings and shoulders do (`mount` / `side` is scaled, a child rotates), or avoid mirroring as the helmet fins do.
+- Rotations aren't mirrored by a negative scale on the same object. Animated limbs use an unmirrored pivot (rotated by `update`) with a `mirror()` child holding the geometry. Wings use `mount` (scaled) → `sweep` → `pivot` → per-blade pivot and twist.
 - Keep clearcoat low (about 0.1). At 1.0 the sun glints on the pearl when it is backlit and bloom turns the mech into a glare.
 - Every `Mesh` casts shadows except flames and energy blades.
 - Tens of thousands of triangles. Watch this if you add parts: shadows double the cost.
 
 **Animation** (`update`)
 - Flames scale with thrust.
-- Wing spread eases between folded, open and boost. Feather angles interpolate between per-feather `folded` and `open` values.
-- Body lean and bob.
-- Legs: the hip trails and the knee bends. Arms tuck.
-- When landed, the body rises 6.25 so the feet touch the ground.
+- Wing spread eases between folded, open and boost. Blade angles interpolate between per-blade `folded` and `open` values; the sweep and twist ease from the folded hang to flat.
+- Energy sheets and the underglow light fade out when landed.
+- Body lean and bob; the head counter-pitches in flight.
+- Legs: the hip trails, the knee bends and the toes point back in flight. Arms tuck.
 
 ## 8. World layout (`src/world/world.ts`)
 
@@ -246,7 +255,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** A design review scored the mech 9/10 standing and in flight (`tools/look.cjs` stand-* and mech-* views). Ideas left to push it further: a lower hip and knee shift in the standing pose, and fewer gold stripes on the shoulder sides. The shoulder shields animate (proud in flight, flush when landed), so check both states after touching the shoulders.
+1. **Mech fidelity.** The mech was rebuilt from lofts and armour plates to follow the concept turnaround. Fresh reviewers comparing `compare.png` with the sheet still find it chunkier and simpler than the concept; their latest findings are in the PR history. Keep judging on the side-by-side, not round to round.
 2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
