@@ -164,8 +164,32 @@ export async function loadMechModel(url: string, height: number, lift: number): 
   material.emissive.set('#22d8f0');
   material.emissiveIntensity = 0.8;
   material.envMapIntensity = 1.25;
-  // Livery: recolour the sculpted white, navy and gold by how far each texel is from the default
-  // Seraph colours, so the paint menu still works on the textured body.
+  const paint = livery(material, 'mech-livery');
+
+  const mesh = new THREE.SkinnedMesh(g, material);
+  mesh.name = 'mech-body';
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = false;
+  mesh.add(torso);
+  mesh.bind(new THREE.Skeleton(bones));
+
+  return {
+    mesh,
+    material,
+    bones: out,
+    setPaint(primary, secondary, trim, glow) {
+      paint(primary, secondary, trim);
+      material.emissive.copy(glow);
+    },
+  };
+}
+
+/**
+ * Livery: recolour a sculpted texture's white, navy and gold by how far each texel is from the
+ * default Seraph colours, so the paint menu still works on textured parts. Returns the setter.
+ */
+export function livery(material: THREE.MeshStandardMaterial, key: string) {
   const uniforms = {
     uPrimary: { value: new THREE.Color(1, 1, 1) },
     uSecondary: { value: new THREE.Color(1, 1, 1) },
@@ -193,16 +217,7 @@ export async function loadMechModel(url: string, height: number, lift: number): 
   }`,
       );
   };
-  material.customProgramCacheKey = () => 'mech-livery';
-
-  const mesh = new THREE.SkinnedMesh(g, material);
-  mesh.name = 'mech-body';
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
-  mesh.add(torso);
-  mesh.bind(new THREE.Skeleton(bones));
-
+  material.customProgramCacheKey = () => key;
   // Default Seraph colours (linear), the reference the livery tints are taken against.
   const ref = {
     primary: new THREE.Color('#c8ccd1'),
@@ -211,16 +226,77 @@ export async function loadMechModel(url: string, height: number, lift: number): 
   };
   const ratio = (c: THREE.Color, r: THREE.Color, o: THREE.Color) =>
     o.setRGB(c.r / Math.max(r.r, 0.02), c.g / Math.max(r.g, 0.02), c.b / Math.max(r.b, 0.02));
-
-  return {
-    mesh,
-    material,
-    bones: out,
-    setPaint(primary, secondary, trim, glow) {
-      ratio(primary, ref.primary, uniforms.uPrimary.value);
-      ratio(secondary, ref.secondary, uniforms.uSecondary.value);
-      ratio(trim, ref.trim, uniforms.uTrim.value);
-      material.emissive.copy(glow);
-    },
+  return (primary: THREE.Color, secondary: THREE.Color, trim: THREE.Color) => {
+    ratio(primary, ref.primary, uniforms.uPrimary.value);
+    ratio(secondary, ref.secondary, uniforms.uSecondary.value);
+    ratio(trim, ref.trim, uniforms.uTrim.value);
   };
+}
+
+/**
+ * The sculpted wing blade: one blade cut from a Pixal3D wing pair (the half with source x above
+ * a small gap, so the central hinge bar is dropped), laid out in a blade's own frame: root at the
+ * origin, tip on +x at 1, outer (gold) edge toward +y, thin along z.
+ */
+export interface WingModel {
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshStandardMaterial;
+  setPaint(primary: THREE.Color, secondary: THREE.Color, trim: THREE.Color): void;
+}
+
+export async function loadWingModel(url: string): Promise<WingModel> {
+  const gltf = await new GLTFLoader().loadAsync(url);
+  let src: THREE.Mesh | undefined;
+  gltf.scene.traverse((o) => {
+    if (!src && (o as THREE.Mesh).isMesh) src = o as THREE.Mesh;
+  });
+  if (!src) throw new Error('wing model has no mesh');
+  src.updateWorldMatrix(true, false);
+  const full = (src.geometry as THREE.BufferGeometry).clone().applyMatrix4(src.matrixWorld);
+  const geo = full.index ? full.toNonIndexed() : full;
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  // Keep the triangles of the +x blade.
+  const keep: number[] = [];
+  for (let t = 0; t < pos.count; t += 3) {
+    const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
+    if (cx > 0.09) keep.push(t);
+  }
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv'] as const) {
+    const a = geo.attributes[name] as THREE.BufferAttribute | undefined;
+    if (!a) continue;
+    const arr = new Float32Array(keep.length * 3 * a.itemSize);
+    let o = 0;
+    for (const t of keep) for (let v = 0; v < 3; v++) for (let c = 0; c < a.itemSize; c++) arr[o++] = a.getComponent(t + v, c);
+    out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
+  }
+  // Root: the top of the blade; tip: its lowest point.
+  const p = out.attributes.position as THREE.BufferAttribute;
+  let maxY = -Infinity;
+  const tip = new THREE.Vector3(0, Infinity, 0);
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    if (y > maxY) maxY = y;
+    if (y < tip.y) tip.set(p.getX(i), y, p.getZ(i));
+  }
+  const root = new THREE.Vector3();
+  let n = 0;
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > maxY - 0.12) { root.x += p.getX(i); root.y += p.getY(i); root.z += p.getZ(i); n++; }
+  root.divideScalar(n);
+  const ex = tip.clone().sub(root);
+  const len = ex.length();
+  ex.normalize();
+  const ey = new THREE.Vector3(1, 0, 0).addScaledVector(ex, -ex.x).normalize();
+  const ez = new THREE.Vector3().crossVectors(ex, ey);
+  const basis = new THREE.Matrix4().makeBasis(ex, ey, ez).transpose();
+  out.applyMatrix4(new THREE.Matrix4().makeTranslation(-root.x, -root.y, -root.z));
+  out.applyMatrix4(basis);
+  out.applyMatrix4(new THREE.Matrix4().makeScale(1 / len, 1 / len, 1 / len));
+  out.computeBoundingSphere();
+
+  const material = (src.material as THREE.MeshStandardMaterial).clone();
+  material.side = THREE.DoubleSide;
+  material.envMapIntensity = 1.25;
+  const setPaint = livery(material, 'wing-livery');
+  return { geometry: out, material, setPaint };
 }

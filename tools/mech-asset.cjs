@@ -84,6 +84,14 @@ function imageBytes(j, bin, i) {
               const kk = Math.max(1, k);
               px[i] = Math.min(255, px[i] * kk); px[i + 1] = Math.min(255, px[i + 1] * kk); px[i + 2] = Math.min(255, px[i + 2] * kk);
             }
+            if (!green && !pink && !navy && !cyan && s < 0.14 && mx > 0.42) {
+              // Pearl armour: the bake leaves grey blotches on the white plates. Pull mid greys
+              // up toward an even pearl, fading in from 0.42 so the dark frame stays dark.
+              const f = Math.min(1, (mx - 0.42) / 0.16);
+              const target = 0.86 + (mx - 0.86) * 0.35;
+              const k = 1 + ((target / mx) - 1) * f;
+              px[i] = Math.min(255, px[i] * k); px[i + 1] = Math.min(255, px[i + 1] * k); px[i + 2] = Math.min(255, px[i + 2] * k);
+            }
             if (green || cyan) {
               const e = Math.min(255, mx * 255 * 1.1);
               mask[i] = mask[i + 1] = mask[i + 2] = e;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { loadMechModel, type MechModel } from './mechModel';
+import { loadMechModel, loadWingModel, type MechModel, type WingModel } from './mechModel';
 import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
@@ -53,6 +53,9 @@ interface Blade {
   twist: THREE.Group;
   folded: number;
   open: number;
+  /** The coded blade, hidden once the sculpted one loads. */
+  coded: THREE.Group;
+  length: number;
 }
 
 const lerp = THREE.MathUtils.lerp;
@@ -133,6 +136,7 @@ export class Mech {
   private paint?: Paint;
   /** Resolves once the sculpted body is in place (or has failed and the coded one stays). */
   readonly ready: Promise<void>;
+  private wingModel?: WingModel;
   private spread = 1;
   private t = 0;
 
@@ -164,9 +168,15 @@ export class Mech {
     this.light = new THREE.PointLight('#7fd8ff', 30, 40, 2);
     this.light.position.set(0, 1.5, 3);
     this.root.add(this.light);
-    this.ready = loadMechModel(`${import.meta.env.BASE_URL}mech/mech.glb`, 10, LIFT)
-      .then((m) => this.useModel(m))
-      .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e));
+    const base = import.meta.env.BASE_URL;
+    this.ready = Promise.all([
+      loadMechModel(`${base}mech/mech.glb`, 10, LIFT)
+        .then((m) => this.useModel(m))
+        .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e)),
+      loadWingModel(`${base}mech/wings.glb`)
+        .then((w) => this.useWings(w))
+        .catch((e) => console.warn('Sculpted wings failed to load; keeping the coded ones.', e)),
+    ]).then(() => undefined);
   }
 
   /** Swap the coded body for the sculpted one; wings and thrusters stay coded. */
@@ -184,6 +194,21 @@ export class Mech {
     }
     // The sculpted backpack carries the wing roots, so the coded housings go.
     this.wingRoots.visible = false;
+    if (this.paint) this.setPaint(this.paint);
+  }
+
+  /** Swap each coded blade for the sculpted one, scaled to the blade's length. */
+  private useWings(w: WingModel) {
+    this.wingModel = w;
+    for (const wing of this.wings)
+      for (const b of wing.blades) {
+        b.coded.visible = false;
+        const m = new THREE.Mesh(w.geometry, w.material);
+        m.scale.set(b.length, b.length * 0.85, b.length);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        b.twist.add(m);
+      }
     if (this.paint) this.setPaint(this.paint);
   }
 
@@ -801,8 +826,10 @@ export class Mech {
       bp.add(fp);
       const L = d.L;
       const tip = L * 0.88;
+      const coded = new THREE.Group();
+      fp.add(coded);
       // Navy plank: a long, gently tapering blade cut diagonally into a gold tip.
-      fp.add(
+      coded.add(
         this.plate(
           [
             [0, -d.w * 0.42],
@@ -815,7 +842,7 @@ export class Mech {
           0.06,
         ),
       );
-      fp.add(
+      coded.add(
         this.plate(
           [
             [tip - 0.02, -d.w * 0.1],
@@ -831,7 +858,7 @@ export class Mech {
       const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(tip, d.w * 0.26), 0.06, 0.1), this.m.trim);
       edge.position.set(tip / 2, d.w * 0.27 + 0.01, 0);
       edge.rotation.z = Math.atan2(d.w * 0.14 - d.w * 0.4, tip);
-      fp.add(edge);
+      coded.add(edge);
       // Energy sheet trailing below the blade in flight.
       fp.add(this.energyBlade(L * 0.95, 1.8, 0.35));
       if (i === 0) {
@@ -840,7 +867,7 @@ export class Mech {
         fp.add(a);
         this.trailAnchors.push(a);
       }
-      blades.push({ pivot: bp, twist: fp, folded: d.folded, open: d.open });
+      blades.push({ pivot: bp, twist: fp, folded: d.folded, open: d.open, coded, length: L });
     });
     this.wings.push({ sweep, pivot, side: s, blades });
   }
@@ -850,6 +877,7 @@ export class Mech {
   setPaint(p: Paint) {
     this.paint = p;
     this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
+    this.wingModel?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);

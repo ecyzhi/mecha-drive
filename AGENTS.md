@@ -67,7 +67,7 @@ src/world/
 
 src/mech/
   mech.ts             The mech: coded wings, thrusters, paints and animation, plus the coded body as a fallback (see section 7)
-  mechModel.ts        Loads public/mech/mech.glb, skins it onto a small skeleton, livery recolouring
+  mechModel.ts        Loads public/mech/mech.glb (skinned onto a small skeleton) and wings.glb, livery recolouring
   flight.ts           Arcade flight model, landing, collisions, bounds
   trail.ts            Wing-tip ribbon trails
 
@@ -196,6 +196,8 @@ How the GLB was made, all on the owner's PC (RTX 4060 Ti):
 3. `tools/comfy/pixal3d_mech_api.json` (Pixal3D multi-view, TRELLIS.2 decoders; about 8.7 GB of models) builds the textured mesh, decimated to 60K faces with 2K baked textures. It is API format on purpose: comfy-cli's conversion of the UI template drops the `ImageCropV2` crop boxes and feeds the default 512 px corner crop for all four views.
 4. `node tools/mech-asset.cjs <raw.glb> public/mech/mech.glb` re-encodes the textures as JPEG, lifts the navy, turns green or pink glows cyan (pink is painted navy) and bakes an emissive mask for the core and eyes.
 
+**Sculpted wings.** `public/mech/wings.glb` (16K triangles) is a wing pair made the same way: `tools/comfy/qwen21_wing_edit.json` asks Qwen Image 2.1 Edit for the wings alone (front, edge-on and back) from a winged, straightened copy of the concept; that sheet is laid out as front, side, back, side mirrored (`wing-4view-sheet.png`) and run through the Pixal3D graph with `DecimateMesh` at 16000. `loadWingModel` keeps the +x blade, puts its root at the origin and its tip on +x at length 1, and `Mech.useWings` swaps it in for each coded blade (scaled to the blade's length; the coded blade stays as the fallback). Textures for both go through `tools/mech-asset.cjs`, which also evens out grey blotches on the pearl armour.
+
 `mechModel.ts` scales the mesh to 10 m, turns it to face −Z, and skins it by nearest bone segment (torso, head, shoulders, elbows, hips, knees, feet). The joint positions in source-mesh units are in `J` at the top; if the GLB is regenerated, re-measure them (slice the mesh by height). `Mech.update` still animates the coded joints; `poseModel` copies each joint's offset from the coded standing pose onto the bones, since the sculpt already stands. Paints recolour the texture's white, navy and gold through a shader hook, relative to the Seraph colours.
 
 **Coded body (fallback).**
@@ -282,7 +284,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** The body is now the sculpted GLB (section 7). The coded wings are plainer than the body; a sculpted wing set (made the same way, rigged to the wing pivots) would match it. The sculpt's skirt is longer than the concept's and its heels are high; regenerate the sheet to change design details rather than editing the mesh.
+1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The texture still has dark streaks on the back of the calves. The sculpt's skirt is longer than the concept's and its heels are high; regenerate the sheet to change design details rather than editing the mesh.
 2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
