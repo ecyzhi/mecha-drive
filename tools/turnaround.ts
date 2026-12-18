@@ -66,6 +66,7 @@ const mechs = views.map((v) => {
   return m;
 });
 if (flying) mechs.forEach((m) => (m.root.position.y = 5));
+await Promise.all(mechs.map((m) => m.ready));
 
 if (mask) {
   renderer.toneMapping = THREE.NoToneMapping;

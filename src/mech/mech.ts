@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadMechModel, type MechModel } from './mechModel';
 import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
@@ -121,7 +122,15 @@ export class Mech {
   private readonly legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; side: number }[] = [];
   private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
   private readonly head = new THREE.Group();
+  /** The coded body, shown until the sculpted model has loaded (and if it fails to). */
+  private readonly shell = new THREE.Group();
+  /** Thrusters sit on the back; moved out onto the sculpted backpack once it loads. */
+  private readonly thrusters = new THREE.Group();
   private readonly light: THREE.PointLight;
+  private model?: MechModel;
+  private paint?: Paint;
+  /** Resolves once the sculpted body is in place (or has failed and the coded one stays). */
+  readonly ready: Promise<void>;
   private spread = 1;
   private t = 0;
 
@@ -153,6 +162,20 @@ export class Mech {
     this.light = new THREE.PointLight('#7fd8ff', 30, 40, 2);
     this.light.position.set(0, 1.5, 3);
     this.root.add(this.light);
+    this.ready = loadMechModel(`${import.meta.env.BASE_URL}mech/mech.glb`, 10, LIFT)
+      .then((m) => this.useModel(m))
+      .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e));
+  }
+
+  /** Swap the coded body for the sculpted one; wings and thrusters stay coded. */
+  private useModel(m: MechModel) {
+    this.model = m;
+    this.body.add(m.mesh);
+    this.shell.visible = false;
+    // Out onto the backpack, which stands further back than the coded one.
+    this.thrusters.position.set(0, -0.1, 0.62);
+    for (const w of this.wings) w.sweep.parent!.position.z = 1.0;
+    if (this.paint) this.setPaint(this.paint);
   }
 
   /* ----------------------------- helpers ----------------------------- */
@@ -374,13 +397,15 @@ export class Mech {
     const B = this.body;
     B.rotation.x = -1.35;
     this.root.add(B);
-    this.buildTorso(B);
-    this.buildHead(B);
-    this.buildBack(B);
+    const S = this.shell;
+    B.add(S, this.thrusters);
+    this.buildTorso(S);
+    this.buildHead(S);
+    this.buildBack(S);
     for (const s of [-1, 1]) {
-      this.buildShoulder(B, s);
-      this.buildArm(B, s);
-      this.buildLeg(B, s);
+      this.buildShoulder(S, s);
+      this.buildArm(S, s);
+      this.buildLeg(S, s);
       this.buildWing(B, s);
     }
     this.root.traverse((o) => {
@@ -563,7 +588,7 @@ export class Mech {
     core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.1, 24), this.m.frame), 0, 0, 0.522));
     // Gold chevron under the core.
     B.add(this.at(this.rimmed([[-0.32, 0.2], [0.32, 0.2], [0.14, -0.32], [-0.14, -0.32]], 0.1, 'trim', { pillow: 0.15 }, 0.03, 'secondary'), 0, Y(6.95), 0.42, 0.2));
-    for (const s of [-1, 1]) this.thruster(B, s * 0.42, Y(6.8), 0.4, 0.42, 0.55);
+    for (const s of [-1, 1]) this.thruster(this.thrusters, s * 0.42, Y(6.8), 0.4, 0.42, 0.55);
     // Navy wing-root housings with gold edges on the shoulder blades, either side of the core.
     for (const s of [-1, 1]) {
       const hs = this.rimmed([[-0.18, -0.4], [0.16, -0.28], [0.2, 0.36], [-0.12, 0.44]], 0.3, 'secondary', { pillow: 0.3 }, 0.035);
@@ -814,6 +839,8 @@ export class Mech {
   /* --------------------------- paint & anim -------------------------- */
 
   setPaint(p: Paint) {
+    this.paint = p;
+    this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
@@ -841,7 +868,9 @@ export class Mech {
       f.mesh.scale.set(f.size, f.size * len, f.size);
       f.mesh.position.set(f.exit.x, f.exit.y - 2 * f.size * len, f.exit.z);
     }
-    this.light.intensity += ((s.landed ? 0 : 12 + thrust * 40) - this.light.intensity) * k(3);
+    // The sculpted body is pale all over, so the underglow is kept faint or it turns it cyan.
+    const glowScale = this.model ? 0.2 : 1;
+    this.light.intensity += ((s.landed ? 0 : (12 + thrust * 40) * glowScale) - this.light.intensity) * k(3);
 
     const sweep = THREE.MathUtils.clamp((s.speed - 60) / 160, 0, 1);
     const targetSpread = s.landed ? 0 : s.boost ? 1.12 : 1 - sweep * 0.18;
@@ -886,6 +915,29 @@ export class Mech {
       arm.shoulder.rotation.x += ((s.landed ? 0.04 : -0.2 - sweep * 0.06) - arm.shoulder.rotation.x) * k(3);
       arm.shoulder.rotation.z += (arm.side * (s.landed ? 0.21 : 0.12) - arm.shoulder.rotation.z) * k(3);
       arm.elbow.rotation.x += ((s.landed ? (arm.side < 0 ? 0.3 : 0.22) : 0.12) - arm.elbow.rotation.x) * k(3);
+    }
+    if (this.model) this.poseModel(this.model);
+  }
+
+  /**
+   * Drive the sculpted body's bones from the coded joints. The sculpt is already in a standing
+   * pose, so each bone takes the joint's offset from the coded standing pose.
+   */
+  private poseModel(m: MechModel) {
+    const b = m.bones;
+    b.head.rotation.set(this.head.rotation.x - 0.05, this.head.rotation.y * 0.5, 0);
+    for (const leg of this.legs) {
+      const i = leg.side < 0 ? 0 : 1;
+      const s = leg.side;
+      b.hip[i].rotation.set(leg.hip.rotation.x - (s < 0 ? 0.1 : 0.06), 0, leg.hip.rotation.z - s * 0.15);
+      b.knee[i].rotation.set(leg.knee.rotation.x + 0.27, 0, 0);
+      b.foot[i].rotation.set(leg.foot.rotation.x - 0.17, s * (leg.foot.rotation.y + 0.4), s * (leg.foot.rotation.z + 0.2));
+    }
+    for (const arm of this.arms) {
+      const i = arm.side < 0 ? 0 : 1;
+      const s = arm.side;
+      b.shoulder[i].rotation.set(arm.shoulder.rotation.x - 0.04, 0, arm.shoulder.rotation.z - s * 0.21);
+      b.elbow[i].rotation.set(arm.elbow.rotation.x - (s < 0 ? 0.3 : 0.22), 0, 0);
     }
   }
 }

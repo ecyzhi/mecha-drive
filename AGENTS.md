@@ -7,7 +7,7 @@ Read this before changing anything. It covers what the project is, how it is bui
 - **Mecha Drive** is a browser 3D flight game. You pilot a winged mech above a golden sea of clouds, between granite peaks, floating islands, a temple on a mountain top, a giant stone halo and stone bridges.
 - **Live:** https://ecyzhi.com/mecha-drive/. `https://ecyzhi.github.io/mecha-drive/` redirects there through the owner's custom domain.
 - **Repo:** `ecyzhi/mecha-drive` (public). The default branch is `main`.
-- **Everything is procedural.** There are no model, texture or audio files. Geometry, materials, shaders, music and sound effects are all generated in code. The only binary assets are `public/cover.jpg` (a game screenshot used for social previews) and `public/favicon.svg`. Keep it that way unless the owner says otherwise.
+- **Almost everything is procedural.** Geometry, materials, shaders, music and sound effects are generated in code. The exceptions are the mech's sculpted body, `public/mech/mech.glb` (made locally with ComfyUI, see section 7), `public/cover.jpg` (a game screenshot for social previews) and `public/favicon.svg`. The owner allowed generated assets for the mech on 2026-12-18; ask before adding other model or texture files.
 - **Inspiration.** The look is inspired by a sea-of-clouds mech flight demo ("Longwind" / changfeng). Names, world, mech design and code here are original. Don't copy another game's assets, characters, names or levels.
 
 ## 2. Stack and commands
@@ -66,7 +66,8 @@ src/world/
   world.ts            World layout: tour route, temple, peaks, islands, bridges, trees, falls, landmarks, groundAt
 
 src/mech/
-  mech.ts             The mech model, paints and animation (see section 7)
+  mech.ts             The mech: coded wings, thrusters, paints and animation, plus the coded body as a fallback (see section 7)
+  mechModel.ts        Loads public/mech/mech.glb, skins it onto a small skeleton, livery recolouring
   flight.ts           Arcade flight model, landing, collisions, bounds
   trail.ts            Wing-tip ribbon trails
 
@@ -79,7 +80,9 @@ tools/turnaround.*    Dev-only page and script: the mech in front/side/back on g
 tools/trace.cjs       Cuts the mech's outline out of a turnaround image (concept sheet) as a mask and per-row spans
 tools/silhouette.cjs  Outline overlap score and overlay, concept vs our turnaround mask
 tools/spans.cjs       Concept vs ours outline spans in metres per height, for sizing parts
-tools/comfy/          ComfyUI workflow used for mech concept sheets (local only, not part of the game)
+tools/comfy/          ComfyUI workflows (local only): mech_turnaround / mech_4view make concept sheets;
+                      pixal3d_mech_api.json turns a 4-view sheet into the textured 3D mech
+tools/mech-asset.cjs  Converts the raw Pixal3D GLB into public/mech/mech.glb (JPEG textures, cyan cores, glow mask)
 ```
 
 ## 5. Rendering pipeline
@@ -183,7 +186,19 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
   3. Compare with and without a pass.
 - The sandbox that built this could not reach the live site. Checks ran in the owner's desktop browser.
 
-## 7. The mech (`src/mech/mech.ts`)
+## 7. The mech (`src/mech/mech.ts`, `src/mech/mechModel.ts`)
+
+**Sculpted body.** The body, arms, legs and head are a textured mesh, `public/mech/mech.glb` (60K triangles, about 4 MB). The wings, thrusters, flames, energy sheets and underglow stay coded. Until the GLB loads, or if it fails, the coded body (`shell`) shows instead. `Mech.ready` resolves once the swap is done; `tools/turnaround.ts` awaits it.
+
+How the GLB was made, all on the owner's PC (RTX 4060 Ti):
+1. `tools/comfy/mech_4view.json` (z_image_turbo) draws front, side and back views of a wingless mech on grey. The chosen sheet was seed 303, first image.
+2. The front, side and back figures are laid out on a 4096x1024 sheet as front, left, back, right (right = left mirrored), 1024 px per view. Put it in ComfyUI's input folder as `mech-4view-sheet.png` (on the owner's install that is `ComfyUI-Shared/input`).
+3. `tools/comfy/pixal3d_mech_api.json` (Pixal3D multi-view, TRELLIS.2 decoders; about 8.7 GB of models in ComfyUI) builds the textured mesh, decimated to 60K faces with 2K baked textures. It is API format on purpose: comfy-cli's conversion of the UI template drops the `ImageCropV2` crop boxes and feeds the default 512 px corner crop for all four views.
+4. `node tools/mech-asset.cjs <raw.glb> public/mech/mech.glb` re-encodes the textures as JPEG, turns the pink and green cores cyan and bakes an emissive mask for the cores and eyes.
+
+`mechModel.ts` scales the mesh to 10 m, turns it to face −Z, and skins it by nearest bone segment (torso, head, shoulders, elbows, hips, knees, feet). The joint positions in source-mesh units are in `J` at the top; if the GLB is regenerated, re-measure them (slice the mesh by height). `Mech.update` still animates the coded joints; `poseModel` copies each joint's offset from the coded standing pose onto the bones, since the sculpt already stands. Paints recolour the texture's white, navy and gold through a shader hook, relative to the Seraph colours.
+
+**Coded body (fallback).**
 
 **Public API**, used by `main.ts`. Keep it stable:
 - `Mech`: `root`, `body`, `trailAnchors`, `setPaint(paint)`, `update(dt, MechState)`.
@@ -267,7 +282,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** The mech was rebuilt from lofts and armour plates to follow the concept turnaround, and its legs, hips, chest and wings were then resized from outlines traced off the sheet (section 6, "Outline score"). Fresh reviewers comparing `compare.png` with the sheet still find it simpler than the concept; their latest findings are in the PR history. Raise the outline score first, then judge on the side-by-side, not round to round.
+1. **Mech fidelity.** The body is now the sculpted GLB (section 7). The coded wings are plainer than the body; a sculpted wing set (made the same way, rigged to the wing pivots) would match it. The sculpt's skirt is longer than the concept's and its heels are high; regenerate the sheet to change design details rather than editing the mesh.
 2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
