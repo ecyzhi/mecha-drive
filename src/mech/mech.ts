@@ -726,10 +726,10 @@ export class Mech {
         { capTop: false },
       ),
     );
-    this.surfaceLine(fh, upper, [[-0.1, 0], [0.48, 0]], 1, 0.14, 'secondary');
+    this.surfaceLine(fh, upper, [[-0.3, 0], [0.48, 0]], 1, 0.16, 'secondary');
     this.surfaceLine(fh, upper, [[-0.15, -0.18], [-0.15, 0.18]], 1, 0.035);
     // Gunmetal toe cap over the front of the foot.
-    fh.add(this.loft(upper.filter((u) => u.y >= 0.95).map((u) => ({ ...u, w: u.w + 0.05, d: u.d + 0.05 })), 'frame', { capTop: false }));
+    fh.add(this.loft(upper.filter((u) => u.y >= 0.5).map((u) => ({ ...u, w: u.w + 0.05, d: u.d + 0.05 })), 'metal', { capTop: false }));
     // Raised heel: a dark block under the back of the foot, so the foot stands on its toe and heel.
     foot.add(this.at(this.plate([[-0.05, -0.05], [0.58, -0.05], [0.46, -0.84], [0.3, -0.84]], 0.36, 'frame', 0.02), 0, 0, 0, 0, -Math.PI / 2, 0));
     this.legs.push({ hip, knee, foot, side: s });
