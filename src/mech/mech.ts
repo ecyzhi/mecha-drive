@@ -176,7 +176,12 @@ export class Mech {
     this.shell.visible = false;
     // Out onto the backpack, which stands further back than the coded one.
     this.thrusters.position.set(0, -0.2, 0.32);
-    for (const w of this.wings) w.sweep.parent!.position.z = 1.0;
+    for (const w of this.wings) {
+      // Hinge lower and further back, behind the sculpted backpack, so the blades clear it.
+      const mount = w.sweep.parent!;
+      mount.position.y = Y(8.35);
+      mount.position.z = 1.3;
+    }
     // The sculpted backpack carries the wing roots, so the coded housings go.
     this.wingRoots.visible = false;
     if (this.paint) this.setPaint(this.paint);
@@ -785,8 +790,8 @@ export class Mech {
     const blades: Blade[] = [];
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 6.4, w: 0.95, z: 0.07, folded: 1.37, open: 0.5 },
-      { L: 5.6, w: 0.78, z: -0.07, folded: 1.43, open: 1.05 },
+      { L: 5.5, w: 0.95, z: 0.07, folded: 1.37, open: 0.5 },
+      { L: 4.8, w: 0.78, z: -0.07, folded: 1.43, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -805,9 +810,9 @@ export class Mech {
             [tip, d.w * 0.14],
             [0, d.w * 0.4],
           ],
-          0.08,
+          0.16,
           'wing',
-          0.03,
+          0.06,
         ),
       );
       fp.add(

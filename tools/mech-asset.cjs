@@ -80,7 +80,7 @@ function imageBytes(j, bin, i) {
             const navy = !green && !pink && h > 205 && h < 260 && s > 0.3 && bb > r + 0.05;
             if (navy) {
               // The sculpt's navy reads near black in game light; lift it toward the concept's.
-              const k = Math.min(1.6, 0.42 / Math.max(mx, 0.05));
+              const k = Math.min(1.3, 0.3 / Math.max(mx, 0.05));
               const kk = Math.max(1, k);
               px[i] = Math.min(255, px[i] * kk); px[i + 1] = Math.min(255, px[i + 1] * kk); px[i + 2] = Math.min(255, px[i + 2] * kk);
             }
