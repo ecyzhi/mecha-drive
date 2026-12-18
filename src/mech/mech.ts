@@ -29,7 +29,7 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'matte' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame' | 'field';
+type MatKey = 'primary' | 'matte' | 'trimSoft' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame' | 'field';
 type P2 = [number, number];
 type V3 = [number, number, number];
 
@@ -161,6 +161,8 @@ export class Mech {
       matte,
       secondary,
       trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.5 }),
+      // Satin gold for the wing edges: the stacked rims caught the sun together and bloomed.
+      trimSoft: new THREE.MeshStandardMaterial({ color: '#c49a52', metalness: 0.6, roughness: 0.7 }),
       frame: new THREE.MeshStandardMaterial({ color: '#262a33', metalness: 0.8, roughness: 0.4 }),
       glow: new THREE.MeshStandardMaterial({ color: '#5fe8ff', emissive: '#5fe8ff', emissiveIntensity: 2.2 }),
       flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
@@ -421,6 +423,13 @@ export class Mech {
       // Ribbed abdomen sides.
       for (let i = 0; i < 3; i++) B.add(this.at(this.shell(0.34, 0.16, 0.66, 'secondary', { n: 0.5, seg: 16 }), s * 0.42, 0.62 - i * 0.22, -0.05));
     }
+    // Gorget: two white plates rising from the collar, gold along the top, hiding the neck.
+    for (const s of [-1, 1]) {
+      const gHolder = new THREE.Group();
+      gHolder.scale.x = s;
+      gHolder.add(this.at(this.rimmed([[0, 0], [0.32, 0], [0.26, 0.28], [0.04, 0.3]], 0.12, 'primary', {}, 0.03), 0, 0, 0, -0.2, 0.15, 0));
+      B.add(this.at(gHolder, s * 0.04, 2.3, -0.34));
+    }
     // Collar ring.
     B.add(this.at(this.shell(1.2, 0.28, 0.95, 'primary', { n: 0.6, top: 0.85 }), 0, 2.3, 0.02));
     B.add(this.at(this.shell(1.24, 0.06, 0.99, 'trim', { n: 0.6, seg: 20 }), 0, 2.16, 0.02));
@@ -516,21 +525,23 @@ export class Mech {
     // Helmet shell, long front to back, narrowing to a beak over the visor.
     head.add(this.at(this.shell(0.6, 0.58, 0.86, 'primary', { n: 0.72, top: 0.82, topD: 1.0, bend: 0.25 }), 0, 0.58, 0.02));
     // White face plate set back under the brow, with a navy chin.
-    head.add(this.at(this.shell(0.44, 0.32, 0.34, 'primary', { n: 0.6, bottom: 0.55 }), 0, 0.4, -0.26));
+    head.add(this.at(this.shell(0.46, 0.32, 0.36, 'primary', { n: 0.6, bottom: 0.55 }), 0, 0.4, -0.3));
     const beak = this.rimmed(
       [
-        [-0.22, 0.1],
-        [0.22, 0.1],
-        [0.16, -0.12],
+        [-0.17, 0.1],
+        [0.17, 0.1],
+        [0.12, -0.12],
         [0, -0.26],
-        [-0.16, -0.12],
+        [-0.12, -0.12],
       ],
       0.08,
       'secondary',
-      {},
+      { pillow: 0.3 },
       0.025,
     );
-    head.add(this.at(beak, 0, 0.4, -0.44, 0.1, 0, 0));
+    head.add(this.at(beak, 0, 0.4, -0.45, 0.1, 0, 0));
+    head.add(this.at(this.shell(0.05, 0.3, 0.06, 'primary', { n: 0.6, seg: 10 }), 0, 0.36, -0.5, 0.1, 0, 0));
+    head.add(this.at(this.plate([[-0.05, 0], [0.05, 0], [0, -0.09]], 0.04, 'trim', 0.01), 0, 0.14, -0.47, 0.1, 0, 0));
     // A dark band behind the visor so the slit reads from a distance.
     head.add(this.at(this.shell(0.58, 0.15, 0.12, 'frame', { n: 0.5, seg: 16 }), 0, 0.53, -0.44));
     // The visor: one bright horizontal slit, slightly wrapped.
@@ -604,7 +615,8 @@ export class Mech {
     side.scale.x = s;
     sh.add(side);
     // Domed pauldron over three thin curved plates stepping down and out: white, navy, white.
-    side.add(this.at(this.shell(1.1, 0.75, 0.95, 'primary', { n: 0.55, bottom: 0.6, bend: 0.2, topD: 1.25 }), 0.45, 0.15, 0));
+    side.add(this.at(this.shell(1.1, 0.75, 0.95, 'primary', { n: 0.55, top: 0.7, bottom: 0.6, bend: 0.2, shear: 0.25, topD: 1.25 }), 0.45, 0.15, 0));
+    side.add(this.at(this.trimmed(0.5, 0.06, 0.5, 'secondary', { n: 0.5, seg: 14 }, 0.03), 0.45, 0.48, 0.26, 0, 0, -0.2));
     side.add(this.at(this.shell(0.08, 0.25, 0.9, 'secondary', { n: 0.6, seg: 14 }), 0.5, 0.55, 0, 0, 0, -0.25));
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
       const plate = this.rimmed(
@@ -637,8 +649,8 @@ export class Mech {
         { pillow: 0.25, curve: 0.08 },
         0.04,
       );
-      layer.scale.setScalar(0.72);
-      side.add(this.at(layer, 0.3 + i * 0.05, 0.12 + i * 0.1, 0.15 + i * 0.18, -0.25 - i * 0.12, -0.18, 0.12));
+      layer.scale.setScalar(0.55);
+      side.add(this.at(layer, 0.3 + i * 0.05, -0.03 + i * 0.08, 0.15 + i * 0.16, -0.6 - i * 0.12, -0.18, 0.12));
     }
     this.strip(side, [0.45, -0.3, -0.47], [0.95, -0.42, -0.47], 0.04);
     // Joint disc ringed in gold on the back face, where the chase camera sees it.
@@ -852,7 +864,8 @@ export class Mech {
     pivot.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.3, 22), this.m.trim), 0, 0, 0, Math.PI / 2, 0, 0));
     pivot.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.34, 16), this.m.secondary), 0, 0, 0, Math.PI / 2, 0, 0));
     // Wing arm: a long tapered white shell with a gold edge and a cyan line.
-    const arm = this.trimmed(2.9, 0.42, 0.3, 'matte', { n: 0.5, top: 1, bottom: 1 }, 0.04);
+    // No gold copy behind the arm: in the sun it flared into a blob at the tip.
+    const arm = this.shell(2.9, 0.42, 0.3, 'matte', { n: 0.5, top: 1, bottom: 1 });
     arm.rotation.z = Math.PI / 2;
     const armHolder = new THREE.Group();
     armHolder.add(arm);
@@ -885,22 +898,23 @@ export class Mech {
         'secondary',
         { pillow: 0.25 },
         0.05,
+        'trimSoft',
       );
       fp.add(spine);
-      // White root cover.
       // White covert plate over the root, so the wing reads in layers.
       const covert = this.rimmed(
         [
-          [-0.1, -0.45],
-          [L * 0.3, -0.32],
-          [L * 0.4, 0],
-          [L * 0.3, 0.3],
-          [-0.1, 0.42],
+          [0, 0.38],
+          [L * 0.18, 0.25],
+          [L * 0.26, 0],
+          [L * 0.18, -0.25],
+          [0, -0.38],
         ],
-        0.14,
-        'primary',
-        { pillow: 0.25 },
-        0.04,
+        0.1,
+        'matte',
+        {},
+        0.035,
+        'trimSoft',
       );
       fp.add(this.at(covert, 0, 0, 0.1));
       // Translucent energy blade trailing below the spine: dim at the spine, bright along its edge.
@@ -925,6 +939,7 @@ export class Mech {
     (this.m.matte as THREE.MeshStandardMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
+    (this.m.trimSoft as THREE.MeshStandardMaterial).color.set(p.trim).multiplyScalar(0.92);
     const g = this.m.glow as THREE.MeshStandardMaterial;
     g.color.set(p.glow);
     g.emissive.set(p.glow);
@@ -977,9 +992,10 @@ export class Mech {
       leg.foot.rotation.y += ((s.landed ? -leg.side * 0.15 : 0) - leg.foot.rotation.y) * k(3);
     }
     for (const arm of this.arms) {
-      arm.shoulder.rotation.x += ((s.landed ? 0.05 : 0.1 + sweep * 0.08) - arm.shoulder.rotation.x) * k(3);
-      arm.shoulder.rotation.z += ((s.landed ? arm.side * 0.24 : arm.side * 0.26) - arm.shoulder.rotation.z) * k(3);
-      arm.elbow.rotation.x += ((s.landed ? 0.42 : 0.22) - arm.elbow.rotation.x) * k(3);
+      // In flight the arms lie back along the body; standing they hang with soft elbows.
+      arm.shoulder.rotation.x += ((s.landed ? 0.05 : -0.2 - sweep * 0.06) - arm.shoulder.rotation.x) * k(3);
+      arm.shoulder.rotation.z += ((s.landed ? arm.side * 0.24 : arm.side * 0.14) - arm.shoulder.rotation.z) * k(3);
+      arm.elbow.rotation.x += ((s.landed ? 0.42 : 0.12) - arm.elbow.rotation.x) * k(3);
     }
   }
 }
