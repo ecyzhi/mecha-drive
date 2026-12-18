@@ -168,7 +168,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 - Each round: `node tools/silhouette.cjs shots/trace/concept-mask.png <outDir>/mask.png <outDir>` lines each view up on the legs and prints the outline overlap (intersection over union) for the whole view, the legs and the rest, plus the total width of both outlines every 0.25 m. `overlay.png` shows white where they agree, red where only the concept is and blue where only ours is.
 - To size a part: trace our mask too (`node tools/trace.cjs <outDir>/mask.png <outDir>/ours.json`), then `node tools/spans.cjs shots/trace/concept.json <outDir>/ours.json <view 0|1|2> <shift>` prints both outlines' spans in metres per height. Use the shift `silhouette.cjs` printed.
 - The sheet is 62.5 px per metre with the ground at row 725. Its views are posed (knees lead, wings hang behind and lean back), so match the pose before blaming a part's size.
-- Last scores (front, side, back): 63%, 69%, 72%. They started at 53%, 56%, 69%. The wings, the front view's stance and the head crest are the largest remaining mismatches.
+- Last scores (front, side, back): 63%, 69%, 72%. Two fresh reviewers in a row scored 5/10 at this level, so the remaining gap is mostly part shapes and finish, not outline. They started at 53%, 56%, 69%. The wings, the front view's stance and the head crest are the largest remaining mismatches.
 
 **Debug hooks:** `window.__mecha = { flight, world, rig, startFlight, state(), passes: { cloudPass, shaftPass, bloom }, camera, mech }`.
 - A/B a pass: `__mecha.passes.cloudPass.enabled = false`.
@@ -198,7 +198,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 **Design.** It follows the owner's concept turnaround (ask the owner for it; see section 6):
 - About 10 m tall: small head, navy faceted chest with gold vents and a gold V collar, narrow dark waist, long legs.
 - Pearl-white armour plates over a dark frame, with gaps between plates.
-- Pauldrons: a rounded deltoid shell with a gold rim under a swept roof plate that rises to a point at the outside, plus one fin swept up, out and back.
+- Pauldrons: a rounded deltoid shell with a gold rim under a faceted wedge lofted outward from the collar that thickens over the shoulder and rises to a point, plus a spike pointing out from the rear top edge.
 - Narrow helmet with cyan eyes, a gold V antenna and white rods behind.
 - Thighs full at the top, a narrow knee with a dark joint disc, a calf that swells and then pinches at the ankle, pointed feet with a raised heel.
 - Back: a raised metal housing with a cyan ring core, a gold chevron and two thrusters.
