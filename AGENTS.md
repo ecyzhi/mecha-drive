@@ -76,6 +76,9 @@ src/audio/audio.ts    Wind, engine, boost, ambient pads, chimes
 tools/shots.cjs       Headless screenshot and geometry check (section 6)
 tools/look.cjs        Real-GPU screenshots of fixed poses, plus frame timing (section 6)
 tools/turnaround.*    Dev-only page and script: the mech in front/side/back on grey, stacked under the concept sheet
+tools/trace.cjs       Cuts the mech's outline out of a turnaround image (concept sheet) as a mask and per-row spans
+tools/silhouette.cjs  Outline overlap score and overlay, concept vs our turnaround mask
+tools/spans.cjs       Concept vs ours outline spans in metres per height, for sizing parts
 tools/comfy/          ComfyUI workflow used for mech concept sheets (local only, not part of the game)
 ```
 
@@ -155,9 +158,17 @@ tools/comfy/          ComfyUI workflow used for mech concept sheets (local only,
 The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader with `--use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist`.
 
 **Mech turnaround** (`tools/turnaround.html`, `.ts`, `.cjs`)
-- With the dev server running, `node tools/turnaround.cjs <outDir>` writes `turnaround.png` (front three-quarter, left profile, back on grey), `flight.png` (the same in the flight pose) and `compare.png` (the concept sheet on top, ours below).
+- With the dev server running, `node tools/turnaround.cjs <outDir>` writes `turnaround.png` (front three-quarter, left profile, back on grey, with ambient occlusion), `flight.png` (the same in the flight pose), `mask.png` (our outline, white on black) and `compare.png` (the concept sheet on top, ours below).
 - The concept sheet is not in the repo: ask the owner for `mech-concept-turnaround.png` and put it at `shots/refs/`.
 - Judge mech changes on `compare.png`, with a fresh reviewer each round and no earlier scores to anchor on. Reviewers who score progress between rounds inflate the score.
+
+**Outline score** (`tools/trace.cjs`, `tools/silhouette.cjs`, `tools/spans.cjs`)
+- Use this before a reviewer: it is objective and cheap to rerun after every change.
+- Once: `node tools/trace.cjs shots/refs/mech-concept-turnaround.png shots/trace/concept.json shots/trace/concept-mask.png` cuts the concept's outline out of the grey.
+- Each round: `node tools/silhouette.cjs shots/trace/concept-mask.png <outDir>/mask.png <outDir>` lines each view up on the legs and prints the outline overlap (intersection over union) for the whole view, the legs and the rest, plus the total width of both outlines every 0.25 m. `overlay.png` shows white where they agree, red where only the concept is and blue where only ours is.
+- To size a part: trace our mask too (`node tools/trace.cjs <outDir>/mask.png <outDir>/ours.json`), then `node tools/spans.cjs shots/trace/concept.json <outDir>/ours.json <view 0|1|2> <shift>` prints both outlines' spans in metres per height. Use the shift `silhouette.cjs` printed.
+- The sheet is 62.5 px per metre with the ground at row 725. Its views are posed (knees lead, wings hang behind and lean back), so match the pose before blaming a part's size.
+- Last scores (front, side, back): 62%, 70%, 72%. They started at 53%, 56%, 69%. The wings, the front view's stance and the head crest are the largest remaining mismatches.
 
 **Debug hooks:** `window.__mecha = { flight, world, rig, startFlight, state(), passes: { cloudPass, shaftPass, bloom }, camera, mech }`.
 - A/B a pass: `__mecha.passes.cloudPass.enabled = false`.
@@ -187,11 +198,12 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 **Design.** It follows the owner's concept turnaround (ask the owner for it; see section 6):
 - About 10 m tall: small head, navy faceted chest with gold vents and a gold V collar, narrow dark waist, long legs.
 - Pearl-white armour plates over a dark frame, with gaps between plates.
-- Angular pauldrons with one fin swept up, out and back.
+- Pauldrons: a rounded deltoid shell with a gold rim under a swept roof plate that rises to a point at the outside, plus one fin swept up, out and back.
 - Narrow helmet with cyan eyes, a gold V antenna and white rods behind.
 - Thighs full at the top, a narrow knee with a dark joint disc, a calf that swells and then pinches at the ankle, pointed feet with a raised heel.
 - Back: a raised metal housing with a cyan ring core, a gold chevron and two thrusters.
-- Wings: two broad navy blades a side with gold tips and leading edges, hinged high behind the shoulders. Each trails a cyan energy sheet (`energyBlade`) in flight. Folded they hang down and out, angled to show their face; open they fan flat.
+- Wings: two navy blades a side with gold tips and leading edges, hinged on the upper back just inside each pauldron. Each trails a cyan energy sheet (`energyBlade`) in flight. Folded they hang down and out flat behind the back with the tips leaning back (broad from behind, a narrow diagonal from the side); open they fan flat.
+- Standing pose: thighs a little forward and shins back so the knees lead, toes turned out.
 - Flight pose: legs trailing, knees bent, toes pointed back, arms tucked.
 
 **Ground heights.** The body is modelled in ground heights: `Y(g) = g - LIFT` with `LIFT = 6.35`, and the body rises by `LIFT` when landed so the feet touch the ground.
@@ -255,7 +267,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** The mech was rebuilt from lofts and armour plates to follow the concept turnaround. Fresh reviewers comparing `compare.png` with the sheet still find it chunkier and simpler than the concept; their latest findings are in the PR history. Keep judging on the side-by-side, not round to round.
+1. **Mech fidelity.** The mech was rebuilt from lofts and armour plates to follow the concept turnaround, and its legs, hips, chest and wings were then resized from outlines traced off the sheet (section 6, "Outline score"). Fresh reviewers comparing `compare.png` with the sheet still find it simpler than the concept; their latest findings are in the PR history. Raise the outline score first, then judge on the side-by-side, not round to round.
 2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.

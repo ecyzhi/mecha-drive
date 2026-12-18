@@ -3,7 +3,8 @@
 //
 // Usage (with `npm run dev` running):
 //   node tools/turnaround.cjs [outDir=shots/turn] [url=http://localhost:5173/]
-// Writes turnaround.png, flight.png and compare.png (concept on top, ours below).
+// Writes turnaround.png, flight.png, mask.png (white outline on black, for
+// tools/silhouette.cjs) and compare.png (concept on top, ours below).
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
@@ -19,7 +20,7 @@ const path = require('path');
   page.on('console', (m) => {
     if (m.type() === 'error') problems.push('console: ' + m.text().slice(0, 300));
   });
-  for (const [name, q] of [['turnaround', ''], ['flight', '?pose=flight']]) {
+  for (const [name, q] of [['turnaround', ''], ['flight', '?pose=flight'], ['mask', '?mask=1']]) {
     await page.goto(`${base}/tools/turnaround.html${q}`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
     await page.screenshot({ path: `${out}/${name}.png` });
