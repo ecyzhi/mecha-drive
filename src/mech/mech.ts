@@ -137,6 +137,8 @@ export class Mech {
   private readonly wings: { pivot: THREE.Group; side: number; feathers: Feather[] }[] = [];
   private readonly legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; side: number }[] = [];
   private head = new THREE.Group();
+  /** Shoulder shields: raised proud in flight, settled flush on the dome when standing. */
+  private shields: THREE.Group[] = [];
   private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
   private readonly light: THREE.PointLight;
   private spread = 1;
@@ -658,6 +660,7 @@ export class Mech {
     });
     // Arrow-shaped shield over the dome top: in flight this face looks forward.
     const shieldTilt = new THREE.Group();
+    this.shields.push(shieldTilt);
     // White arrow outlined in navy, so it reads against the white dome.
     const shieldPlate = this.rimmed(
       [
@@ -670,12 +673,12 @@ export class Mech {
       0.1,
       'primary',
       // Edges droop to hug the dome, so no rim stands proud of it when standing.
-      { pillow: 0.2, curve: -1.1 },
+      { pillow: 0.2, curve: -0.7 },
       0.07,
       'secondary',
     );
     shieldTilt.add(this.at(shieldPlate, 0, 0, 0, -Math.PI / 2, 0, 0));
-    side.add(this.at(shieldTilt, 0.44, 0.7, 0.04, 0, 0, -0.2));
+    side.add(this.at(shieldTilt, 0.44, 0.75, 0.04, 0, 0, -0.2));
     (['primary', 'secondary', 'primary'] as MatKey[]).forEach((mat, i) => {
       const outline: P2[] = [
         [-0.1, 0.2],
@@ -1057,6 +1060,10 @@ export class Mech {
     // Counter-pitch the head in flight so the visor looks ahead instead of at the ground.
     this.head.rotation.x = THREE.MathUtils.clamp(-this.body.rotation.x / 1.35, 0, 1.2) * 1.1 - (s.landed ? 0.1 : 0);
     this.head.rotation.y += ((s.landed ? 0.15 : 0) - this.head.rotation.y) * k(3);
+    for (const sh of this.shields) {
+      sh.position.y += ((s.landed ? 0.64 : 0.75) - sh.position.y) * k(3);
+      sh.rotation.x += ((s.landed ? -0.35 : 0) - sh.rotation.x) * k(3);
+    }
     const bob = s.landed ? 0 : Math.sin(this.t * 1.7) * 0.08;
     this.body.position.y += ((s.landed ? 6.35 : 0) + bob - this.body.position.y) * k(3);
     for (const leg of this.legs) {
