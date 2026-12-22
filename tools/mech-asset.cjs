@@ -43,19 +43,27 @@ function imageBytes(j, bin, i) {
   // 3: hip plates and shins, whose white plates get a gold rim where they meet the dark frame.
   const ZR = 1024;
   const zone = new Uint8Array(ZR * ZR);
-  const zoneAt = (x, y, z) => {
+  const zoneAt = (x, y, z, nx, ny) => {
     if (y > 0.365) {
       // The eyes, and the forehead gem above them on the centre line.
       const eye = (Math.abs(x) < 0.034 && y < 0.393 && z > 0.05) || (Math.abs(x) < 0.014 && y < 0.418 && z > 0.05);
       return eye ? 1 : 2;
     }
-    // Shins: a gold line down the front-outer edge, curving from the knee's outside toward the
-    // front of the ankle guard, like the concept's. Angle 0 faces forward, positive is outward.
-    if (y > -0.36 && y < -0.17) {
+    // Feet, as on the concept: a white instep and upper over a navy strip along each side above
+    // the sole; the pointed toe cap, the sole and the heel stay dark.
+    if (Math.abs(x) > 0.07 && y < -0.425 && z > 0.02 && z < 0.12) {
+      if (y > -0.462 && z < 0.104 && ny > -0.3) return 6;
+      if (y <= -0.462 && y > -0.483 && Math.abs(nx) > 0.35) return 7;
+    }
+    // The heel block is charcoal grey, not the navy the bake gave it.
+    if (Math.abs(x) > 0.07 && y < -0.437 && z <= 0.02) return 8;
+    // Shins: a single gold line on the upper shin, running diagonally down from the outer side
+    // under the knee to the front, like the concept's. Angle 0 faces forward, positive is outward.
+    if (y > -0.27 && y < -0.165) {
       const t = (y + 0.39) / 0.25;
       const cx = 0.12 - 0.027 * t, cz = 0.04 * t;
       const th = Math.atan2(Math.abs(x) - cx, z - cz);
-      const th0 = 0.25 + 0.75 * t;
+      const th0 = 1.0 * (y + 0.27) / 0.105;
       if (Math.abs(th - th0) < 0.07) return 3;
     }
     // The backpack's face, where the coded ring core sits: its baked glow would show as a wide
@@ -89,7 +97,9 @@ function imageBytes(j, bin, i) {
         w0 = Math.max(0, w0); w1 = Math.max(0, w1); w2 = Math.max(0, w2);
         const sw = w0 + w1 + w2;
         const P = (k) => (pos[ia * 3 + k] * w0 + pos[ib * 3 + k] * w1 + pos[ic * 3 + k] * w2) / sw;
-        const zz = zoneAt(P(0), P(1), P(2));
+        const N = (k) => nrm[ia * 3 + k] * w0 + nrm[ib * 3 + k] * w1 + nrm[ic * 3 + k] * w2;
+        const nl = Math.hypot(N(0), N(1), N(2)) || 1;
+        const zz = zoneAt(P(0), P(1), P(2), N(0) / nl, N(1) / nl);
         const o = py * ZR + px;
         if (!inside && zone[o] !== 0) continue;
         if (zz > zone[o] || zone[o] === 0) zone[o] = zone[o] === 2 && zz === 1 ? 1 : Math.max(zone[o], zz);
@@ -181,6 +191,19 @@ function imageBytes(j, bin, i) {
             if (zn === 5 && !green && !cyan && s < 0.2 && mx > 0.5) {
               // White plates on the shoulder blades turn navy, keeping their shading.
               const v = 0.2 + mx * 0.18;
+              px[i] = v * 0.42 * 255; px[i + 1] = v * 0.54 * 255; px[i + 2] = v * 255;
+            }
+            if (zn === 6) {
+              // The foot's upper turns pearl, keeping some of its shading.
+              const v = 0.74 + mx * 0.2;
+              px[i] = v * 0.96 * 255; px[i + 1] = v * 0.96 * 255; px[i + 2] = v * 255;
+            }
+            if (zn === 8) {
+              const v = 0.2 + mx * 0.35;
+              px[i] = v * 255; px[i + 1] = v * 255; px[i + 2] = v * 1.05 * 255;
+            }
+            if (zn === 7) {
+              const v = 0.3 + mx * 0.15;
               px[i] = v * 0.42 * 255; px[i + 1] = v * 0.54 * 255; px[i + 2] = v * 255;
             }
             if (green || cyan) {

@@ -80,11 +80,12 @@ function shapeFeet(pos: THREE.BufferAttribute) {
     if (y > -0.43 || Math.abs(x) < 0.07) continue;
     const k = x > 0 ? 1 : 0;
     if (z < 0.02) {
-      // Heel: narrower toward the ground, and raked back.
+      // Heel: a chunky wedge, a little narrower toward the ground, and raked back.
       const t = THREE.MathUtils.clamp((-0.435 - y) / 0.06, 0, 1);
-      const f = 1 - 0.55 * t;
+      const f = 1 - 0.3 * t;
       pos.setX(i, heel[k] + (x - heel[k]) * f);
-      pos.setZ(i, -0.014 + (z + 0.014) * f - 0.01 * t);
+      // Deeper front to back than the sculpt's, so it reads as a block in profile too.
+      pos.setZ(i, -0.008 + (z + 0.008) * (1 + 0.5 * t) - 0.006 * t);
     } else if (z > 0.06) {
       // Toe: drawn to a point, toward the tip's own line.
       const t = THREE.MathUtils.clamp((z - 0.06) / 0.09, 0, 1);
@@ -93,6 +94,17 @@ function shapeFeet(pos: THREE.BufferAttribute) {
       // ...and a quarter longer, as the concept's feet are.
       pos.setZ(i, 0.06 + (z - 0.06) * 1.25);
     }
+  }
+  // Ankle guards: the sculpt's are tight round the ankle; the concept's flare out into a spat that
+  // overhangs the heel. Widen each from its own centre, most at the bottom rim.
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > -0.34 || y < -0.437 || Math.abs(x) < 0.07) continue;
+    const k = x > 0 ? 1 : -1;
+    const t = THREE.MathUtils.smoothstep(-0.34 - y, 0, 0.08) * (y < -0.43 ? (y + 0.437) / 0.007 : 1);
+    const f = 1 + 0.28 * t;
+    pos.setX(i, k * (0.133 + (Math.abs(x) - 0.133) * f));
+    pos.setZ(i, 0.02 + (z - 0.02) * f);
   }
   pos.needsUpdate = true;
 }

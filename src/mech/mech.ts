@@ -1172,7 +1172,9 @@ export class Mech {
       const s = leg.side;
       b.hip[i].rotation.set(leg.hip.rotation.x - (s < 0 ? 0.1 : 0.06), 0, leg.hip.rotation.z - s * 0.15);
       b.knee[i].rotation.set(leg.knee.rotation.x + 0.27, 0, 0);
-      b.foot[i].rotation.set(leg.foot.rotation.x - 0.17, s * (leg.foot.rotation.y + 0.4), s * (leg.foot.rotation.z + 0.2));
+      // In flight the sculpt's feet point a little further back, so the white instep and toe show past the ankle guard.
+      const pointed = THREE.MathUtils.clamp((0.17 - leg.foot.rotation.x) / 1.32, 0, 1);
+      b.foot[i].rotation.set(leg.foot.rotation.x - 0.17 - 0.45 * pointed, s * (leg.foot.rotation.y + 0.4), s * (leg.foot.rotation.z + 0.2));
     }
     for (const arm of this.arms) {
       const i = arm.side < 0 ? 0 : 1;
