@@ -181,6 +181,13 @@ export function createWorld(seed = 1337): World {
   temple.group.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
   temple.group.rotation.y = Math.PI; // faces the start (south)
   group.add(mergeStatic(temple.group));
+  // The terraces' paving is ground too (temple.ts: lower 124 x 58 at 0.4, upper 104 x 58 at 7.4,
+  // in temple units), or a mech landing on them stands inside the stone. Local z maps to -z.
+  const tF = templeFront / templeScale;
+  const terraces = [
+    { hx: 62, z0: -tF, z1: -tF + 58, top: 0.4 },
+    { hx: 52, z0: -tF + 58, z1: -tF + 116, top: 7.4 },
+  ].map((t) => ({ x0: TEMPLE.x - t.hx * templeScale, x1: TEMPLE.x + t.hx * templeScale, z0: TEMPLE.z - t.z1 * templeScale, z1: TEMPLE.z - t.z0 * templeScale, top: TEMPLE.h + t.top * templeScale }));
   // Temple-local (x, z) maps to world (-x, -z) around the summit centre.
   const templeTrees = temple.trees.map((t) => new THREE.Vector3(TEMPLE.x - t.x * templeScale, TEMPLE.h + t.y * templeScale, TEMPLE.z - t.z * templeScale));
 
@@ -416,6 +423,7 @@ export function createWorld(seed = 1337): World {
         if (h > best) best = h;
       }
       if (Math.hypot(x - shrineFloor.x, z - shrineFloor.z) < shrineFloor.r) best = Math.max(best, shrineFloor.top);
+      for (const t of terraces) if (x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1) best = Math.max(best, t.top);
       return best;
     },
   };

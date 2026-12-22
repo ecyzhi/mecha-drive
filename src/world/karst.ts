@@ -76,8 +76,8 @@ export function getPillarMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRockBlend = pillarRockBlend;
-    sh.uniforms.uRockLit = { value: new THREE.Color('#d8cdb6') };
-    sh.uniforms.uRockDark = { value: new THREE.Color('#5f574c') };
+    sh.uniforms.uRockLit = { value: new THREE.Color('#e0c9a2') };
+    sh.uniforms.uRockDark = { value: new THREE.Color('#7d6d58') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
     sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
     sh.uniforms.uGreenLit = { value: new THREE.Color('#a2bd48') };
@@ -123,8 +123,8 @@ vec2 kBlocks(vec2 sp) {
   float cy = floor(y);
   float fy = fract(y);
   // Crack widths in block units: about 0.5 m across, 0.4 m along the bedding.
-  float wx = 0.045;
-  float wy = 0.4 / h;
+  float wx = 0.07;
+  float wy = 0.7 / h;
   float ex = min(fx, 1.0 - fx) / wx;
   float ey = min(fy, 1.0 - fy) / wy;
   // Not every joint is open: some upright joints and most bedding breaks stay closed.
@@ -193,10 +193,9 @@ vec2 kBlocks(vec2 sp) {
   vec2 bk = (n.y > 0.6) ? vec2(0.0) : (uRockBlend < 0.5 ? kBlocks(sp) : mix(kBlocks(spZ), kBlocks(spX), bwR));
   float bfade = 1.0 - smoothstep(0.04, 0.11, length(fwidth(sp / 12.0)));
   float bcrack = bk.x * bfade * (1.0 - cover);
-  rock *= 1.0 + bk.y * 0.16 * (1.0 - cover);
+  rock *= 1.0 + bk.y * 0.26 * (1.0 - cover);
   rock *= 1.0 - 0.5 * bcrack;
   float rockH = strata * 0.35 + grain * 0.35 + block * 0.5 - joint * 0.3 - vcrack * 0.25 - stain * 0.2;
-  rock *= 1.0 - 0.16 * max(joint, vcrack) * (1.0 - cover);
   col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Grass bumps gently: its fine speckle aliased into blocky pixel noise in the lighting.
@@ -277,11 +276,13 @@ export function createPillar(spec: PillarSpec): Pillar {
     const u = (a / (Math.PI * 2)) * cols + colPhase * cols;
     const ci = Math.floor(u);
     const f = u - ci;
-    const course = Math.floor((y + seed * 3.1) / courseH);
     const slab = (c: number) => {
       const cc = ((c % cols) + cols) % cols;
-      // Mostly whole columns, nudged a little course by course.
-      return (bandHash(cc, seed + 7) - 0.5) * 0.26 + (bandHash(cc * 31 + course, seed + 13) - 0.5) * 0.035;
+      // Each column is a stack of blocks with bedding breaks at heights of its own, each block
+      // standing a little proud of or set back from the one below.
+      const ch = courseH * (0.7 + 0.9 * bandHash(cc, seed + 17));
+      const course = Math.floor((y + bandHash(cc, seed + 19) * ch) / ch);
+      return (bandHash(cc, seed + 7) - 0.5) * 0.26 + (bandHash(cc * 31 + course, seed + 13) - 0.5) * 0.07;
     };
     const here = slab(ci);
     const next = slab(ci + 1);

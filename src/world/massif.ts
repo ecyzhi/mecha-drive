@@ -70,8 +70,8 @@ function buildMassif(spec: MassifSpec, res: number): THREE.BufferGeometry {
     // Steep granite crags: the ridges sharpen into spires near the summits.
     // Gullies: deep clefts carved down the slopes between the ridges.
     const gully = Math.pow(1 - ridged((lx + wx) / 900 + 7, (lz + wz) / 900, seed + 60, 3), 3);
-    const crag = Math.pow(ridged((lx + wx) / 520 + seed * 2, (lz + wz) / 520, seed + 40, 4), 2.5);
-    const h = height * (0.72 * body + 0.12 * skirt) * (0.42 + 0.85 * ridge) * (1 - 0.18 * gully) + height * 0.3 * crag * body;
+    const crag = Math.pow(ridged((lx + wx) / 520 + seed * 2, (lz + wz) / 520, seed + 40, 4), 4.0);
+    const h = height * (0.72 * body + 0.12 * skirt) * (0.42 + 0.85 * ridge) * (1 - 0.18 * gully) + height * 0.5 * crag * body;
     return BASE_Y + (h - BASE_Y) * Math.min(1, (1 - r01) * 6);
   };
   const pos: number[] = [];
