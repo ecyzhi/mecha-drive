@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { loadMechModel, loadWingModel, type MechModel, type WingModel } from './mechModel';
+import { loadMechModel, type MechModel, type WingModel } from './mechModel';
 import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
@@ -176,9 +176,6 @@ export class Mech {
       loadMechModel(`${base}mech/mech.glb`, 10, LIFT)
         .then((m) => prepare(m.mesh).then(() => this.useModel(m)))
         .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e)),
-      loadWingModel(`${base}mech/wings.glb`)
-        .then((w) => prepare(new THREE.Mesh(w.geometry, w.material)).then(() => this.useWings(w)))
-        .catch((e) => console.warn('Sculpted wings failed to load; keeping the coded ones.', e)),
     ]).then(() => undefined);
   }
 
@@ -206,20 +203,6 @@ export class Mech {
     if (this.paint) this.setPaint(this.paint);
   }
 
-  /** Swap each coded blade for the sculpted one, scaled to the blade's length. */
-  private useWings(w: WingModel) {
-    this.wingModel = w;
-    for (const wing of this.wings)
-      for (const b of wing.blades) {
-        b.coded.removeFromParent();
-        const m = new THREE.Mesh(w.geometry, w.material);
-        m.scale.set(b.length, b.length * 0.85, b.length);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        b.twist.add(m);
-      }
-    if (this.paint) this.setPaint(this.paint);
-  }
 
   /* ----------------------------- helpers ----------------------------- */
 
@@ -825,8 +808,8 @@ export class Mech {
     const blades: Blade[] = [];
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 5.5, w: 0.95, z: 0.07, folded: 1.22, open: 0.5 },
-      { L: 4.8, w: 0.78, z: -0.07, folded: 1.27, open: 1.05 },
+      { L: 6.0, w: 1.3, z: 0.07, folded: 1.4, open: 0.5 },
+      { L: 5.3, w: 1.0, z: -0.09, folded: 1.43, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -842,10 +825,10 @@ export class Mech {
       coded.add(
         this.plate(
           [
-            [0, -d.w * 0.42],
-            [tip, -d.w * 0.1],
-            [tip, d.w * 0.14],
-            [0, d.w * 0.4],
+            [0, -d.w * 0.5],
+            [tip, -d.w * 0.06],
+            [tip, d.w * 0.1],
+            [0, d.w * 0.45],
           ],
           0.16,
           'wing',
@@ -855,9 +838,9 @@ export class Mech {
       coded.add(
         this.plate(
           [
-            [tip - 0.02, -d.w * 0.1],
-            [L, d.w * 0.04],
-            [tip - 0.02, d.w * 0.14],
+            [tip - 0.02, -d.w * 0.06],
+            [L, d.w * 0.02],
+            [tip - 0.02, d.w * 0.1],
           ],
           0.09,
           'trim',
@@ -865,9 +848,9 @@ export class Mech {
         ),
       );
       // Gold leading edge along the outer side.
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(tip, d.w * 0.26), 0.06, 0.1), this.m.trim);
-      edge.position.set(tip / 2, d.w * 0.27 + 0.01, 0);
-      edge.rotation.z = Math.atan2(d.w * 0.14 - d.w * 0.4, tip);
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(tip, d.w * 0.35), 0.08, 0.12), this.m.trim);
+      edge.position.set(tip / 2, d.w * 0.275 + 0.02, 0);
+      edge.rotation.z = Math.atan2(d.w * 0.1 - d.w * 0.45, tip);
       coded.add(edge);
       // Energy sheet trailing below the blade in flight.
       fp.add(this.energyBlade(L * 0.95, 1.8, 0.35));

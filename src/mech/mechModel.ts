@@ -51,6 +51,31 @@ const segDist = (p: THREE.Vector3, s: Seg, A: THREE.Vector3, B: THREE.Vector3) =
   return p.distanceTo(A.addScaledVector(ab, t)) / s.r;
 };
 
+/**
+ * The sculpt's feet stand on square block heels, like shoes. The concept has a heel spike that
+ * narrows to the ground and a pointed toe, so taper both (source units, both feet).
+ */
+function shapeFeet(pos: THREE.BufferAttribute) {
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > -0.43 || Math.abs(x) < 0.07) continue;
+    const sx = Math.sign(x);
+    const cx = 0.112 * sx;
+    if (z < 0.02) {
+      // Heel: narrower toward the ground, and raked back.
+      const t = THREE.MathUtils.clamp((-0.435 - y) / 0.06, 0, 1);
+      const f = 1 - 0.55 * t;
+      pos.setX(i, cx + (x - cx) * f);
+      pos.setZ(i, -0.014 + (z + 0.014) * f - 0.01 * t);
+    } else if (z > 0.06) {
+      // Toe: drawn to a point.
+      const t = THREE.MathUtils.clamp((z - 0.06) / 0.09, 0, 1);
+      pos.setX(i, cx + (x - cx) * (1 - 0.6 * t));
+    }
+  }
+  pos.needsUpdate = true;
+}
+
 export async function loadMechModel(url: string, height: number, lift: number): Promise<MechModel> {
   const gltf = await new GLTFLoader().loadAsync(url);
   let src: THREE.Mesh | undefined;
@@ -93,6 +118,8 @@ export async function loadMechModel(url: string, height: number, lift: number): 
       { bone: bi(`foot${s}`), a: x(J.ankle), b: x(J.toe), r: 0.04 },
     );
   }
+
+  shapeFeet(geo.attributes.position as THREE.BufferAttribute);
 
   // Skin weights: the nearest segment (distance over its radius), blended with the runner-up
   // where they are close so joints bend smoothly.
