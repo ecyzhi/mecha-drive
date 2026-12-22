@@ -7,7 +7,9 @@ import { createClouds, type CloudSystem } from './clouds';
 import { createBridge } from './bridge';
 import { createDistantRanges, type Peak } from './mountains';
 import { createTemple } from './temple';
-import { cliffSpots, createForest, createPillar, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
+import { mergeStatic } from './merge';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { cliffSpots, createForest, createPillar, getPillarMaterial, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
 
 export interface Landmark {
   id: string;
@@ -24,6 +26,8 @@ export interface World {
   clouds: CloudSystem;
   forest: Forest;
   start: { position: THREE.Vector3; heading: number };
+  /** Scenery detail: share of trees drawn, how far fine detail reaches, and how far trees do. */
+  setDetail(density: number, lod: number, reach: number): void;
   update(t: number, camera: THREE.Camera): void;
   /** Ground height below (x, z), or -Infinity over open sky. */
   groundAt(x: number, z: number): number;
@@ -146,15 +150,16 @@ export function createWorld(seed = 1337): World {
   // Far stone forests beyond the flight boundary, fading into the haze.
   {
     const far = mulberry32(4242);
+    // Merged by direction: a dozen draw calls instead of one per pillar.
+    const sectors: THREE.BufferGeometry[][] = Array.from({ length: 12 }, () => []);
     for (let i = 0; i < 110; i++) {
       const a = far() * Math.PI * 2;
       const d = 9800 + far() * 6500;
       const r = 140 + far() * 360;
       const p = createPillar({ x: Math.cos(a) * d, z: Math.sin(a) * d, top: 500 + far() * 1300, radius: r, seed: 900 + i, lean: (far() - 0.5) * 0.4, detail: 0.5 });
-      p.mesh.castShadow = false;
-      p.mesh.receiveShadow = false;
-      group.add(p.mesh);
+      sectors[Math.floor((a / (Math.PI * 2)) * sectors.length)].push(p.mesh.geometry.translate(p.spec.x, 0, p.spec.z));
     }
+    for (const s of sectors) if (s.length) group.add(new THREE.Mesh(mergeGeometries(s), getPillarMaterial()));
   }
 
   // The temple sits on the summit's south rim, its front wall dropping down the cliff.
@@ -164,7 +169,7 @@ export function createWorld(seed = 1337): World {
   temple.group.scale.setScalar(templeScale);
   temple.group.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
   temple.group.rotation.y = Math.PI; // faces the start (south)
-  group.add(temple.group);
+  group.add(mergeStatic(temple.group));
   // Temple-local (x, z) maps to world (-x, -z) around the summit centre.
   const templeTrees = temple.trees.map((t) => new THREE.Vector3(TEMPLE.x - t.x * templeScale, TEMPLE.h + t.y * templeScale, TEMPLE.z - t.z * templeScale));
 
@@ -181,6 +186,7 @@ export function createWorld(seed = 1337): World {
     rimRadius: p.rimRadius,
   });
   const bridgeIslands = bridgePillars.map(asIsland);
+  const bridges = new THREE.Group();
   const rimPoint = (isl: Island, toward: THREE.Vector3) => {
     const a = Math.atan2(toward.z - isl.z, toward.x - isl.x);
     const rr = isl.rimRadius((a + Math.PI * 2) % (Math.PI * 2)) * 0.82;
@@ -191,14 +197,15 @@ export function createWorld(seed = 1337): World {
   };
   {
     const first = bridgeIslands[0];
-    group.add(createBridge(rimPoint(asIsland(templePillar), new THREE.Vector3(first.x, 0, first.z)), rimPoint(first, new THREE.Vector3(TEMPLE.x, 0, TEMPLE.z))));
+    bridges.add(createBridge(rimPoint(asIsland(templePillar), new THREE.Vector3(first.x, 0, first.z)), rimPoint(first, new THREE.Vector3(TEMPLE.x, 0, TEMPLE.z))));
   }
   for (let i = 0; i + 1 < bridgeIslands.length; i++) {
     const a = bridgeIslands[i];
     const b = bridgeIslands[i + 1];
     const pa = rimPoint(a, new THREE.Vector3(b.x, b.y, b.z));
-    group.add(createBridge(pa, rimPoint(b, pa), 11));
+    bridges.add(createBridge(pa, rimPoint(b, pa), 11));
   }
+  group.add(mergeStatic(bridges));
 
   // --- Scattered islands, kept clear of the tour route ---
   const reserved = [...islands.map((i) => ({ x: i.x, z: i.z, r: i.radius })), ...reservedPeaks];
@@ -230,12 +237,12 @@ export function createWorld(seed = 1337): World {
   const tangent = route.getTangentAt(tAtArch);
   tangent.y = 0;
   arch.lookAt(archPos.clone().add(tangent));
-  group.add(arch);
+  group.add(mergeStatic(arch));
 
   const ruins = createRuins(5);
   ruins.position.set(shrine.x, shrine.heightAt(shrine.x, shrine.z) - 2, shrine.z);
-  group.add(ruins);
   const altar = ruins.getObjectByName('altar')!;
+  group.add(mergeStatic(ruins, (o) => o === altar));
 
   const crystalPts = scatterOnIsland(crystal, 70, 0.85, 77);
   group.add(createCrystals(crystalPts, 78));
@@ -334,6 +341,18 @@ export function createWorld(seed = 1337): World {
 
   const start = { position: new THREE.Vector3(0, 430, 1500), heading: 0 };
 
+  // Nothing below moves except the cloud planes, the altar and the floating crystals, so skip
+  // rebuilding every matrix each frame.
+  for (const child of group.children)
+    if (child !== clouds.group)
+      child.traverse((o) => {
+        o.updateMatrix();
+        o.matrixAutoUpdate = o === altar || o === floating;
+      });
+
+  let lodScale = 1;
+  const pillarGeos = pillars.map((p) => [p.mesh.geometry, ...p.lods]);
+
   return {
     group,
     islands,
@@ -349,6 +368,15 @@ export function createWorld(seed = 1337): World {
       floating.position.y = Math.sin(t * 0.4) * 6;
       clouds.update(camera);
       forest.update(camera);
+      const c = camera.position;
+      pillars.forEach((p, i) => {
+        const d = Math.hypot(p.spec.x - c.x, p.spec.z - c.z) - p.spec.radius;
+        p.mesh.geometry = pillarGeos[i][d < 1500 * lodScale ? 0 : d < 3500 * lodScale ? 1 : 2];
+      });
+    },
+    setDetail(density, lod, reach) {
+      lodScale = lod;
+      forest.setDetail(density, lod, reach);
     },
     groundAt(x, z) {
       let best = -Infinity;

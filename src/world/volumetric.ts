@@ -368,7 +368,8 @@ export class CloudPass extends Pass {
   private width = 1;
   private height = 1;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera, noise: THREE.Data3DTexture) {
+  /** `noise` is only called when clouds are first drawn: it takes a while, and Low never needs it. */
+  constructor(private readonly camera: THREE.PerspectiveCamera, private readonly noise: () => THREE.Data3DTexture) {
     super();
     this.weatherRT = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, depthBuffer: false });
     this.material = new THREE.ShaderMaterial({
@@ -377,7 +378,7 @@ export class CloudPass extends Pass {
       uniforms: {
         ...atmosphereUniforms,
         tDepth: { value: null },
-        uNoise: { value: noise },
+        uNoise: { value: null },
         uWeather: { value: this.weatherRT.texture },
         uInvProj: { value: new THREE.Matrix4() },
         uCamWorld: { value: new THREE.Matrix4() },
@@ -427,6 +428,7 @@ export class CloudPass extends Pass {
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
     if (!this.weatherReady) this.bakeWeather(renderer);
     const u = this.material.uniforms;
+    u.uNoise.value ??= this.noise();
     u.tDepth.value = readBuffer.depthTexture;
     u.uInvProj.value.copy(this.camera.projectionMatrixInverse);
     u.uCamWorld.value.copy(this.camera.matrixWorld);
@@ -473,13 +475,9 @@ const raysFrag = /* glsl */ `
 uniform sampler2D tDiffuse;
 uniform vec2 uSunUv;
 uniform float uAspect;
-uniform float uStrength;
-uniform vec3 uSunColor;
 varying vec2 vUv;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
-  vec4 base = texture2D(tDiffuse, vUv);
-  if (uStrength <= 0.0) { gl_FragColor = vec4(base.rgb, 1.0); return; }
   // Walk toward the sun, collecting open sky (alpha) close to the sun disc.
   vec2 delta = (uSunUv - vUv) / 40.0;
   vec2 uv = vUv + delta * ign(gl_FragCoord.xy);
@@ -497,12 +495,26 @@ void main() {
   illum = illum * illum * 3.0;
   vec2 o = (vUv - uSunUv) * vec2(uAspect, 1.0);
   float fall = 1.0 - smoothstep(0.0, 1.1, length(o));
-  gl_FragColor = vec4(base.rgb + uSunColor * vec3(1.0, 0.95, 0.84) * illum * fall * uStrength, 1.0);
+  gl_FragColor = vec4(illum * fall);
+}`;
+
+const raysAddFrag = /* glsl */ `
+uniform sampler2D tDiffuse;
+uniform sampler2D tRays;
+uniform float uStrength;
+uniform vec3 uSunColor;
+varying vec2 vUv;
+void main() {
+  vec3 base = texture2D(tDiffuse, vUv).rgb;
+  gl_FragColor = vec4(base + uSunColor * vec3(1.0, 0.95, 0.84) * texture2D(tRays, vUv).r * uStrength, 1.0);
 }`;
 
 export class LightShaftPass extends Pass {
   private readonly quad: FullScreenQuad;
   private readonly material: THREE.ShaderMaterial;
+  private readonly add: THREE.ShaderMaterial;
+  /** The rays are soft, so they are gathered at half resolution. */
+  private readonly raysRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false });
   private readonly v = new THREE.Vector3();
   strength = 0.6;
 
@@ -515,6 +527,16 @@ export class LightShaftPass extends Pass {
         tDiffuse: { value: null },
         uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
         uAspect: { value: 1 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.add = new THREE.ShaderMaterial({
+      vertexShader: quadVert,
+      fragmentShader: raysAddFrag,
+      uniforms: {
+        tDiffuse: { value: null },
+        tRays: { value: this.raysRT.texture },
         uStrength: { value: 1 },
         uSunColor: atmosphereUniforms.uSunColor,
       },
@@ -522,6 +544,10 @@ export class LightShaftPass extends Pass {
       depthWrite: false,
     });
     this.quad = new FullScreenQuad(this.material);
+  }
+
+  setSize(width: number, height: number) {
+    this.raysRT.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
   }
 
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
@@ -534,13 +560,24 @@ export class LightShaftPass extends Pass {
     const facing = p.z < 1 ? 1 : 0;
     const off = Math.max(Math.abs(p.x), Math.abs(p.y));
     u.uAspect.value = this.camera.aspect;
-    u.uStrength.value = this.strength * facing * (1 - THREE.MathUtils.smoothstep(off, 1.0, 1.8));
+    const strength = this.strength * facing * (1 - THREE.MathUtils.smoothstep(off, 1.0, 1.8));
+    // With the sun out of view there is nothing to add: leave the frame where it is.
+    this.needsSwap = strength > 0;
+    if (!this.needsSwap) return;
+    this.quad.material = this.material;
+    renderer.setRenderTarget(this.raysRT);
+    this.quad.render(renderer);
+    this.add.uniforms.tDiffuse.value = readBuffer.texture;
+    this.add.uniforms.uStrength.value = strength;
+    this.quad.material = this.add;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
   }
 
   dispose() {
     this.material.dispose();
+    this.add.dispose();
+    this.raysRT.dispose();
     this.quad.dispose();
   }
 }

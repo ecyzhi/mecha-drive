@@ -42,7 +42,7 @@ void main() {
   // Vignette.
   vec2 d = vUv - 0.5;
   c *= 1.0 - uVignette * smoothstep(0.25, 0.85, dot(d, d) * 2.2);
-  gl_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`,
   });
   return pass;

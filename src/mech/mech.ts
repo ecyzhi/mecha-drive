@@ -183,7 +183,8 @@ export class Mech {
   private useModel(m: MechModel) {
     this.model = m;
     this.body.add(m.mesh);
-    this.shell.visible = false;
+    // The coded body is hundreds of meshes; take it out so nothing walks through it each frame.
+    this.shell.removeFromParent();
     // Out onto the backpack, which stands further back than the coded one.
     this.thrusters.position.set(0, -0.2, 0.32);
     for (const w of this.wings) {
@@ -193,7 +194,7 @@ export class Mech {
       mount.position.z = 1.3;
     }
     // The sculpted backpack carries the wing roots, so the coded housings go.
-    this.wingRoots.visible = false;
+    this.wingRoots.removeFromParent();
     if (this.paint) this.setPaint(this.paint);
   }
 
@@ -202,7 +203,7 @@ export class Mech {
     this.wingModel = w;
     for (const wing of this.wings)
       for (const b of wing.blades) {
-        b.coded.visible = false;
+        b.coded.removeFromParent();
         const m = new THREE.Mesh(w.geometry, w.material);
         m.scale.set(b.length, b.length * 0.85, b.length);
         m.castShadow = true;

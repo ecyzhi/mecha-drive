@@ -18,6 +18,7 @@ export class Hud {
   private hint = $('hint');
   private toastTimer = 0;
   private hintTimer = 14;
+  private redraw = 0;
   private readonly v = new THREE.Vector3();
 
   constructor(private readonly world: World) {}
@@ -46,11 +47,6 @@ export class Hud {
       route?: THREE.Vector3[];
     },
   ) {
-    this.speedEl.textContent = String(Math.round(data.speed * 3.6));
-    this.altEl.textContent = String(Math.max(0, Math.round(data.position.y + 60)));
-    this.throttleEl.style.width = `${Math.round(data.throttle * 100)}%`;
-    this.boostEl.style.width = `${Math.round(data.boost * 100)}%`;
-
     if (this.toastTimer > 0) {
       this.toastTimer -= dt;
       if (this.toastTimer <= 0) this.toastEl.classList.remove('show');
@@ -67,6 +63,17 @@ export class Hud {
       this.stickDot.style.transform = `translate(${data.stick.x * s}px, ${data.stick.y * s}px)`;
     } else this.stickDot.style.opacity = '0';
 
+    this.placeMarker(data.target, data.camera);
+
+    // The dials and maps are redrawn 30 times a second; more can't be seen and costs phones dearly.
+    this.redraw += dt;
+    if (this.redraw < 1 / 31) return;
+    this.redraw = 0;
+    this.speedEl.textContent = String(Math.round(data.speed * 3.6));
+    this.altEl.textContent = String(Math.max(0, Math.round(data.position.y + 60)));
+    this.throttleEl.style.width = `${Math.round(data.throttle * 100)}%`;
+    this.boostEl.style.width = `${Math.round(data.boost * 100)}%`;
+
     // Nearest landmark as the region name
     let near = 'Open sky';
     let best = 1100;
@@ -82,7 +89,6 @@ export class Hud {
 
     this.drawCompass(data.heading, data.position);
     this.drawMinimap(data.position, data.heading, data.target?.position ?? null);
-    this.placeMarker(data.target, data.camera);
   }
 
   private drawCompass(heading: number, pos: THREE.Vector3) {

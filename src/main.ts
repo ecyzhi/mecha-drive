@@ -45,7 +45,7 @@ const sceneRT = new THREE.WebGLRenderTarget(innerWidth, innerHeight, {
 });
 const composer = new EffectComposer(renderer, sceneRT);
 composer.addPass(new RenderPass(scene, camera));
-const cloudPass = new CloudPass(camera, createCloudNoise(64));
+const cloudPass = new CloudPass(camera, () => createCloudNoise(64));
 composer.addPass(cloudPass);
 const shaftPass = new LightShaftPass(camera);
 shaftPass.strength = 1.05;
@@ -63,11 +63,68 @@ const CLOUD_QUALITY: Record<Quality, [number, number, number]> = {
   ultra: [128, 0.011, 0.75],
 };
 
+// Share of trees drawn, how far fine detail reaches and how far trees are drawn, per level.
+const SCENERY_DETAIL: Record<Quality, [number, number, number]> = {
+  low: [0.6, 0.4, 0.7],
+  medium: [0.85, 0.7, 1],
+  high: [1, 1, 1],
+  ultra: [1, 1.6, 1],
+};
+
 let resolutionScale = 1;
 function basePixelRatio(q: Quality) {
   const dpr = window.devicePixelRatio || 1;
   return q === 'low' ? 0.7 : q === 'medium' ? 1 : q === 'high' ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
 }
+/**
+ * Dynamic resolution. Each change reallocates every buffer, which is itself a hitch, so it
+ * settles instead of hunting: a level that was too slow is not tried again, and when fewer
+ * pixels don't help (a display or battery saver capping the frame rate), it gives up.
+ */
+const resolution = {
+  slow: 0,
+  fast: 0,
+  ceiling: 1,
+  /** Frame rate before the last cut, and the time and frames since, to see if it helped. */
+  before: 0,
+  since: 0,
+  frames: 0,
+  stuck: false,
+  reset() {
+    this.slow = this.fast = this.before = 0;
+    this.ceiling = 1;
+    this.stuck = false;
+  },
+  /** Called about twice a second with the frame rate over that time. */
+  sample(fps: number, seconds: number) {
+    if (this.stuck) return;
+    if (this.before) {
+      this.since += seconds;
+      this.frames += fps * seconds;
+      if (this.since < 4) return;
+      const helped = this.frames / this.since > this.before * 1.04;
+      this.before = 0;
+      if (helped) return;
+      this.stuck = true;
+      resolutionScale = Math.min(1, resolutionScale + 0.15);
+      resize();
+      return;
+    }
+    this.slow = fps < 50 ? this.slow + seconds : 0;
+    this.fast = fps > 58 ? this.fast + seconds : 0;
+    if (this.slow > 2 && resolutionScale > 0.55) {
+      this.before = fps;
+      this.since = this.frames = 0;
+      resolutionScale = Math.max(0.55, resolutionScale - 0.15);
+      this.ceiling = resolutionScale + 0.1;
+    } else if (this.fast > 5 && resolutionScale < this.ceiling - 0.01) {
+      resolutionScale = Math.min(this.ceiling, resolutionScale + 0.1);
+    } else return;
+    this.slow = this.fast = 0;
+    resize();
+  },
+};
+
 function resize() {
   const base = basePixelRatio(settings.quality);
   const pr = base * resolutionScale;
@@ -123,6 +180,7 @@ function applySky(id: SkyPresetId) {
 function applyQuality(q: Quality) {
   settings.quality = q;
   resolutionScale = 1;
+  resolution.reset();
   renderer.shadowMap.enabled = q !== 'low';
   const size = q === 'ultra' ? 4096 : q === 'high' ? 2048 : 1024;
   if (sun.shadow.mapSize.x !== size) {
@@ -137,6 +195,7 @@ function applyQuality(q: Quality) {
   cloudPass.enabled = fancy;
   shaftPass.enabled = fancy;
   cloudPass.setQuality(...CLOUD_QUALITY[q]);
+  world?.setDetail(...SCENERY_DETAIL[q]);
   world?.clouds.setVolumetric(fancy);
   world?.clouds.setPuffCount(q === 'low' ? 300 : q === 'medium' ? 600 : 100000);
   resize();
@@ -502,7 +561,6 @@ timer.connect(document);
 let elapsed = 0;
 let fpsFrames = 0;
 let fpsTime = 0;
-let lowFpsTime = 0;
 let wasBoosting = false;
 let landCheck = 0;
 const landBtn = document.querySelector<HTMLElement>('[data-act="land"]');
@@ -645,21 +703,16 @@ function tick() {
   renderFrame();
 
   // Frame-rate monitor and dynamic resolution
-  fpsFrames++;
-  fpsTime += dt;
+  const real = timer.getDelta();
+  if (real > 0.5) fpsFrames = fpsTime = 0; // the tab was hidden; not a slow frame
+  else {
+    fpsFrames++;
+    fpsTime += real;
+  }
   if (fpsTime >= 0.5) {
     const fps = fpsFrames / fpsTime;
     if (settings.showFps) $('fpsMeter').textContent = `${Math.round(fps)} fps · ${Math.round(resolutionScale * 100)}% res`;
-    if (fps < 38) lowFpsTime += fpsTime;
-    else lowFpsTime = Math.max(0, lowFpsTime - fpsTime);
-    if (lowFpsTime > 3 && resolutionScale > 0.55) {
-      resolutionScale = Math.max(0.55, resolutionScale - 0.1);
-      lowFpsTime = 0;
-      resize();
-    } else if (fps > 58 && resolutionScale < 1) {
-      resolutionScale = Math.min(1, resolutionScale + 0.05);
-      resize();
-    }
+    resolution.sample(fps, fpsTime);
     fpsFrames = 0;
     fpsTime = 0;
   }
@@ -694,7 +747,7 @@ function boot() {
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
-  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom, grade }, camera, mech };
+  (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom, grade }, camera, mech, renderer, scene };
 }
 
 requestAnimationFrame(() => setTimeout(boot, 30));
