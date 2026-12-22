@@ -127,7 +127,8 @@ vec4 kRock(vec2 sp) {
   vec4 rk = (n.y > 0.6 || uRockBlend < 0.5) ? kRock(sp) : mix(kRock(vec2(vKPos.x, vKPos.y)), kRock(vec2(vKPos.z, vKPos.y)), bwR);
   float streak = rk.x;
   float strata = rk.y;
-  float grain = rk.z;
+  // Fine grain fades before it reaches pixel size, or it sparkles on grazing walls.
+  float grain = mix(rk.z, 0.5, smoothstep(0.25, 0.9, length(fwidth(sp * 2.2))));
   vec3 rock = mix(uRockDark, uRockLit, clamp(0.2 + 0.75 * streak, 0.0, 1.0));
   // Strata only faintly: the references read as vertical columns, not a layer cake.
   rock *= 0.95 + 0.07 * strata;
@@ -161,7 +162,7 @@ vec4 kRock(vec2 sp) {
   col *= mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Bedding joints every few metres and blocky vertical cracks between them.
-  float near = 1.0 - smoothstep(60.0, 260.0, length(vViewPosition));
+  float near = 1.0 - smoothstep(80.0, 520.0, length(vViewPosition));
   float cy = sp.y / 6.5 + kNoise(vec2(sp.x * 0.02, sp.y * 0.01)) * 1.5;
   float course = floor(cy);
   float joint = smoothstep(0.9, 1.0, fract(cy)) * kNoise(vec2(sp.x * 0.05, course)) * near;
@@ -182,8 +183,9 @@ vec4 kRock(vec2 sp) {
   // Shade sides: cool sky light from above, warm bounce from below, and dark crevices,
   // so walls turned from the sun read as shadow instead of a flat wash.
   float skyFace = 0.5 + 0.5 * normalize(vKNorm).y;
-  vec3 amb = mix(vec3(1.0, 0.8, 0.62), vec3(0.7, 0.8, 1.0), skyFace);
-  reflectedLight.indirectDiffuse *= amb * mix(0.38, 1.0, vInfo.y);
+  vec3 amb = mix(vec3(0.95, 0.78, 0.62), vec3(0.6, 0.72, 1.0), skyFace);
+  // Cooler, deeper shade, so sunlit faces glow warm against it as in the references.
+  reflectedLight.indirectDiffuse *= amb * mix(0.34, 0.95, vInfo.y);
 }`,
       )
       .replace(

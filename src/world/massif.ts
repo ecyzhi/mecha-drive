@@ -68,8 +68,10 @@ function buildMassif(spec: MassifSpec, res: number): THREE.BufferGeometry {
     const wz = (fbm2(lx / 2200 + 9, lz / 2200, 3, seed + 22) - 0.5) * 1800;
     const ridge = ridged((lx + wx) / 1400 + seed, (lz + wz) / 1400, seed);
     // Steep granite crags: the ridges sharpen into spires near the summits.
+    // Gullies: deep clefts carved down the slopes between the ridges.
+    const gully = Math.pow(1 - ridged((lx + wx) / 900 + 7, (lz + wz) / 900, seed + 60, 3), 3);
     const crag = Math.pow(ridged((lx + wx) / 520 + seed * 2, (lz + wz) / 520, seed + 40, 4), 2.5);
-    const h = height * (0.72 * body + 0.12 * skirt) * (0.42 + 0.85 * ridge) + height * 0.3 * crag * body;
+    const h = height * (0.72 * body + 0.12 * skirt) * (0.42 + 0.85 * ridge) * (1 - 0.18 * gully) + height * 0.3 * crag * body;
     return BASE_Y + (h - BASE_Y) * Math.min(1, (1 - r01) * 6);
   };
   const pos: number[] = [];
@@ -134,7 +136,7 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
     const d = 12000 + rand() * 2500;
     specs.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, radius: 2400 + rand() * 1400, height: 3000 + rand() * 2200, seed: Math.floor(rand() * 1e6) });
   }
-  const res = Math.round(110 * detail);
+  const res = Math.round(128 * detail);
   const geos = specs.map((s) => buildMassif(s, res));
   // One geometry: index offsets shift per massif.
   const merged = new THREE.BufferGeometry();
@@ -167,19 +169,23 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
     sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
+    sh.uniforms.uHorizon = atmosphereUniforms.uHorizon;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       // Thinner haze than distance alone gives, so their forest and crags still read at 12 km.
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogDepth *= 0.62;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vMPos;\nuniform vec3 uCloudLit;\nuniform vec3 uCloudShade;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMPos;\nuniform vec3 uCloudLit;\nuniform vec3 uCloudShade;\nuniform vec3 uHorizon;')
       .replace(
         '#include <fog_fragment>',
         `{
   float w = sin(vMPos.x * 0.0011 + vMPos.z * 0.0007) * 0.5 + sin(vMPos.z * 0.0013 - vMPos.x * 0.0004) * 0.5;
   float mist = smoothstep(650.0 + 220.0 * w, 40.0, vMPos.y);
   gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uCloudShade, uCloudLit, 0.6), mist);
+  // Aerial depth: a cool blue veil, stronger on the far side, as distant ranges fade blue.
+  float far = smoothstep(9000.0, 18000.0, length(vMPos - cameraPosition));
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizon * vec3(0.78, 0.88, 1.08), 0.22 + 0.3 * far);
 }
 #include <fog_fragment>`,
       );

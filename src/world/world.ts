@@ -280,9 +280,10 @@ export function createWorld(seed = 1337): World {
   const woods = (pt: THREE.Vector3) => fbm2(pt.x * 0.011, pt.z * 0.011, 3, 4242) > 0.45;
   for (const p of pillars) {
     addSpots(scatterOnPillar(p, 6.5, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined).filter(woods));
-    // Round shrubs on the cliff faces: lone dark cones read as specks floating off the rock.
+    // Shrubs only just under the rim: lone ones lower down read as green dots stuck on the rock.
     for (const pt of cliffSpots(p, p.spec.seed * 17 + 3).filter((_, i) => i % 3 === 0)) {
-      spots.push({ p: pt, s: (0.6 + Math.pow(rand(), 1.4) * 1.0) * 0.75, conifer: false });
+      const s = (0.6 + Math.pow(rand(), 1.4) * 1.0) * 0.75;
+      if (pt.y > p.spec.top - 45) spots.push({ p: pt, s, conifer: false });
       rand(); // keep the seeded sequence, so later random placement is unchanged
     }
   }
