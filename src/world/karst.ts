@@ -237,7 +237,8 @@ export function createPillar(spec: PillarSpec): Pillar {
   // Layered ledges: each stratum is a little wider or narrower than the one above.
   const band = (y: number) => {
     const bh = 34 + (seed % 5) * 6;
-    const f = y / bh;
+    // Each pillar has its own phase, so ledges on neighbours do not line up at the same heights.
+    const f = (y + (seed % 97) * 7.3) / bh;
     const k = Math.floor(f);
     const a = (bandHash(k, seed) - 0.5) * 0.2;
     const b = (bandHash(k - 1, seed) - 0.5) * 0.2;
