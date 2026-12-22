@@ -78,7 +78,7 @@ function latticeTexture() {
 
 const lattice = latticeTexture();
 const M = {
-  marble: new THREE.MeshStandardMaterial({ color: '#ece7dc', roughness: 0.55 }),
+  marble: new THREE.MeshStandardMaterial({ color: '#ddd4c2', roughness: 0.6 }),
   wall: blockStone('#b8ab95', [2.6, 1.15]),
   paving: blockStone('#c8b89a', [3.2, 3.2]),
   red: new THREE.MeshStandardMaterial({ color: '#a02c20', roughness: 0.55 }),
@@ -121,8 +121,8 @@ function roof(w: number, d: number, h: number, overhang: number): THREE.Group {
     const dx = Math.max(0, Math.abs(x) - ridgeHalf) / (W / 2 - ridgeHalf);
     const dz = Math.abs(z) / (D / 2);
     const t = Math.min(1, Math.max(dx, dz));
-    const corner = Math.pow(Math.min(dx, dz), 2.2) * h * 0.6;
-    return { y: h * Math.pow(1 - t, 1.75) + corner, dx, dz, t };
+    const corner = Math.pow(Math.min(dx, dz), 2.0) * h * 0.95;
+    return { y: h * Math.pow(1 - t, 2.1) + corner, dx, dz, t };
   };
   const seg = 28;
   const geo = new THREE.PlaneGeometry(W, D, seg, seg).rotateX(-Math.PI / 2);
