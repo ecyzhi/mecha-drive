@@ -490,15 +490,15 @@ void main() {
   for (int i = 0; i < 40; i++) {
     uv += delta;
     vec2 o = (uv - uSunUv) * vec2(uAspect, 1.0);
-    float near = smoothstep(0.24, 0.0, length(o));
+    float near = smoothstep(0.3, 0.0, length(o));
     illum += texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).a * near * decay;
     decay *= 0.988;
   }
   illum /= 40.0;
   // Square it so rays through gaps stand out from rays blocked by pillars, instead of a flat wash.
-  illum = illum * illum * 3.0;
+  illum = illum * illum * illum * 9.0;
   vec2 o = (vUv - uSunUv) * vec2(uAspect, 1.0);
-  float fall = 1.0 - smoothstep(0.0, 1.1, length(o));
+  float fall = 1.0 - smoothstep(0.0, 1.3, length(o));
   gl_FragColor = vec4(illum * fall);
 }`;
 

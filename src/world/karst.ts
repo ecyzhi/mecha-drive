@@ -131,11 +131,13 @@ ${KARST_NOISE_GLSL}`,
   float clumps = smoothstep(0.49, 0.73, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
   float cover = clamp(max(up, max(hang, clumps * 0.85)), 0.0, 1.0);
   float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + kNoise(sp * 3.7) * 0.5;
+  // Leaf speckle only up close: further out it is smaller than a pixel and shimmers.
+  leaf = mix(0.5, leaf, 1.0 - smoothstep(200.0, 1400.0, length(vViewPosition)));
   vec3 green = mix(uGreenDark, uGreenLit, clamp(kFbm(sp * 0.02 + 1.3) * 1.2 - 0.1 + leaf * 0.25, 0.0, 1.0));
   green *= 0.7 + 0.5 * leaf;
   vec3 col = mix(rock, green, cover);
   // Fissures (baked) and the cloud sea's shade low down.
-  col *= mix(0.5, 1.0, vInfo.y);
+  col *= mix(0.34, 1.0, vInfo.y);
   col *= mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Bedding joints every few metres and blocky vertical cracks between them.
@@ -147,7 +149,7 @@ ${KARST_NOISE_GLSL}`,
   float vcrack = smoothstep(0.9, 0.98, kNoise(vec2(sp.x * 0.35, course * 3.1))) * near;
   float rockH = strata * 0.35 + grain * 0.35 + block * 0.5 - joint * 0.6 - vcrack * 0.5 - stain * 0.2;
   rock *= 1.0 - 0.16 * max(joint, vcrack) * (1.0 - cover);
-  col = mix(rock, green, cover) * mix(0.5, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
+  col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   kHeight = mix(rockH, leaf, cover);
 }`,
@@ -213,8 +215,8 @@ export function createPillar(spec: PillarSpec): Pillar {
     const bh = 34 + (seed % 5) * 6;
     const f = y / bh;
     const k = Math.floor(f);
-    const a = (bandHash(k, seed) - 0.5) * 0.14;
-    const b = (bandHash(k - 1, seed) - 0.5) * 0.14;
+    const a = (bandHash(k, seed) - 0.5) * 0.2;
+    const b = (bandHash(k - 1, seed) - 0.5) * 0.2;
     return 1 + b + (a - b) * smoothstep(0, 0.1, f - k);
   };
   // Necks and bulges along the height, and a wide, buttressed foot in the clouds.
@@ -225,7 +227,7 @@ export function createPillar(spec: PillarSpec): Pillar {
   };
   const round = Math.min(16, radius * 0.12);
   const radiusAtY = (a: number, y: number) => {
-    let r = radius * outline(a, y) * girth(y) * band(y) * (1 - 0.13 * fissure(a, y));
+    let r = radius * outline(a, y) * girth(y) * band(y) * (1 - 0.2 * fissure(a, y));
     // Rounded shoulder into the summit.
     const d = (y - (top - round)) / round;
     if (d > 0) r -= round * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
