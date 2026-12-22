@@ -90,6 +90,8 @@ function shapeFeet(pos: THREE.BufferAttribute) {
       const t = THREE.MathUtils.clamp((z - 0.06) / 0.09, 0, 1);
       const c = heel[k] + (tip[k] - heel[k]) * t;
       pos.setX(i, c + (x - c) * (1 - 0.6 * t));
+      // ...and a quarter longer, as the concept's feet are.
+      pos.setZ(i, 0.06 + (z - 0.06) * 1.25);
     }
   }
   pos.needsUpdate = true;

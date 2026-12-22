@@ -3,6 +3,7 @@ import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModif
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadMechModel, type MechModel } from './mechModel';
 import { mergeStatic } from '../world/merge';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
@@ -208,7 +209,29 @@ export class Mech {
       const chev = this.rimmed([[-0.3, 0.16], [0.3, 0.16], [0.13, -0.3], [-0.13, -0.3]], 0.08, 'secondary', { pillow: 0.15 }, 0.07);
       this.body.add(this.at(chev, 0, Y(7.05), 1.02, 0.12));
     }
+    this.addConceptDetails(m);
     if (this.paint) this.setPaint(this.paint);
+  }
+
+  /**
+   * Parts the sculpt lacks: three thin white rods swept up and back from the helmet, and a
+   * white spike rising up and out from each pauldron, as on the concept. They ride the head
+   * and torso bones, so they move with the body.
+   */
+  private addConceptDetails(m: MechModel) {
+    // Each set is one mesh (one draw call), placed in its bone's frame.
+    const at = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx: number, ry: number, rz: number) =>
+      g.clone().applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
+    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => {
+      const mesh = new THREE.Mesh(mergeGeometries(parts), this.m.primary);
+      mesh.position.copy(bone.userData.abs as THREE.Vector3).negate();
+      mesh.castShadow = true;
+      bone.add(mesh);
+    };
+    const rod = new THREE.CylinderGeometry(0.035, 0.06, 1.35, 6).translate(0, 0.675, 0);
+    add(m.bones.head, [-0.42, 0, 0.42].map((a) => at(rod, a * 0.25, 3.12, 0.22, 0.95, 0, -a * 1.2)));
+    const spike = new THREE.ConeGeometry(0.2, 1.1, 4).translate(0, 0.55, 0);
+    add(m.bones.torso, [-1, 1].map((s) => at(spike, s * 1.9, 2.05, 0.15, 0.25, s * 0.785, -s * 0.8)));
   }
 
 
@@ -815,19 +838,19 @@ export class Mech {
     sweep.add(pivot);
     const blades: Blade[] = [];
     // A navy hinge housing with a gold band over both blade roots, so no cut root shows.
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.66, 20), this.m.secondary);
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.6, 20), this.m.secondary);
     hinge.rotation.x = Math.PI / 2;
     hinge.position.set(0.22, 0, 0);
     pivot.add(hinge);
-    const hband = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 20), this.m.trim);
+    const hband = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 20), this.m.trim);
     hband.rotation.x = Math.PI / 2;
     hband.position.set(0.22, 0, 0);
     hband.userData.noShadow = true;
     pivot.add(hband);
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 6.0, w: 1.2, z: 0.07, folded: 1.38, open: 0.5 },
-      { L: 5.3, w: 0.95, z: -0.09, folded: 1.46, open: 1.05 },
+      { L: 5.6, w: 0.8, z: 0.07, folded: 1.25, open: 0.5 },
+      { L: 5.0, w: 0.7, z: -0.09, folded: 1.42, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -951,7 +974,7 @@ export class Mech {
       // Folded, the blades hang flat behind the back with their tips leaning back, so they show
       // broad from behind and as a thin diagonal from the side.
       w.sweep.rotation.y = lerp(0, -0.16, open);
-      w.sweep.rotation.x = lerp(-0.16, 0, open);
+      w.sweep.rotation.x = lerp(-0.22, 0, open);
       const flex = -0.16 * open + s.pitchRate * 0.03 + w.side * s.rollRate * 0.05;
       w.pivot.rotation.y += (flex - w.pivot.rotation.y) * k(5);
       w.blades.forEach((b, i) => {
