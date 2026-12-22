@@ -51,6 +51,60 @@ const segDist = (p: THREE.Vector3, s: Seg, A: THREE.Vector3, B: THREE.Vector3) =
   return p.distanceTo(A.addScaledVector(ab, t)) / s.r;
 };
 
+/**
+ * The sculpt's feet stand on square block heels, like shoes. The concept has a heel spike that
+ * narrows to the ground and a pointed toe, so taper both (source units, both feet).
+ */
+function shapeFeet(pos: THREE.BufferAttribute) {
+  // Each foot's own centre line: the heel's mean x, and the x of the toe tip.
+  const heel = [0, 0], hn = [0, 0], tz = [-1, -1];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > -0.43 || Math.abs(x) < 0.07) continue;
+    const k = x > 0 ? 1 : 0;
+    if (z < 0.02 && y < -0.46) { heel[k] += x; hn[k]++; }
+    if (z > tz[k]) tz[k] = z;
+  }
+  // The toe tip is blunt: take the middle of its front face, not its foremost corner.
+  const tip = [0, 0], tn = [0, 0];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > -0.43 || Math.abs(x) < 0.07) continue;
+    const k = x > 0 ? 1 : 0;
+    if (z > tz[k] - 0.012) { tip[k] += x; tn[k]++; }
+  }
+  for (const k of [0, 1]) tip[k] = tn[k] ? tip[k] / tn[k] : heel[k];
+  for (const k of [0, 1]) heel[k] = hn[k] ? heel[k] / hn[k] : (k ? 0.12 : -0.12);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > -0.43 || Math.abs(x) < 0.07) continue;
+    const k = x > 0 ? 1 : 0;
+    if (z < 0.02) {
+      // Heel: narrower toward the ground, and raked back.
+      const t = THREE.MathUtils.clamp((-0.435 - y) / 0.06, 0, 1);
+      const f = 1 - 0.55 * t;
+      pos.setX(i, heel[k] + (x - heel[k]) * f);
+      pos.setZ(i, -0.014 + (z + 0.014) * f - 0.01 * t);
+    } else if (z > 0.06) {
+      // Toe: drawn to a point, toward the tip's own line.
+      const t = THREE.MathUtils.clamp((z - 0.06) / 0.09, 0, 1);
+      const c = heel[k] + (tip[k] - heel[k]) * t;
+      pos.setX(i, c + (x - c) * (1 - 0.6 * t));
+    }
+  }
+  pos.needsUpdate = true;
+}
+
+/** The sculpt's backpack stands a metre proud of the back; the concept's is shallower. */
+function shapeBack(pos: THREE.BufferAttribute) {
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (z > -0.06 || Math.abs(x) > 0.11 || y < 0.13 || y > 0.37) continue;
+    pos.setZ(i, -0.06 + (z + 0.06) * 0.6);
+  }
+  pos.needsUpdate = true;
+}
+
 export async function loadMechModel(url: string, height: number, lift: number): Promise<MechModel> {
   const gltf = await new GLTFLoader().loadAsync(url);
   let src: THREE.Mesh | undefined;
@@ -93,6 +147,9 @@ export async function loadMechModel(url: string, height: number, lift: number): 
       { bone: bi(`foot${s}`), a: x(J.ankle), b: x(J.toe), r: 0.04 },
     );
   }
+
+  shapeFeet(geo.attributes.position as THREE.BufferAttribute);
+  shapeBack(geo.attributes.position as THREE.BufferAttribute);
 
   // Skin weights: the nearest segment (distance over its radius), blended with the runner-up
   // where they are close so joints bend smoothly.
@@ -207,9 +264,12 @@ export function livery(material: THREE.MeshStandardMaterial, key: string) {
     float mx = max(c.r, max(c.g, c.b));
     float mn = min(c.r, min(c.g, c.b));
     float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
-    float blue = smoothstep(0.02, 0.08, c.b - max(c.r, c.g)) * smoothstep(0.2, 0.4, sat);
+    // The navy is dark; a bright, slightly cool or warm texel is pearl armour in shade or
+    // catching the bake's tint, so it counts as white too (else dark paints leave white patches).
+    float bright = smoothstep(0.45, 0.65, mx);
+    float blue = smoothstep(0.02, 0.08, c.b - max(c.r, c.g)) * smoothstep(0.2, 0.4, sat) * (1.0 - bright * (1.0 - smoothstep(0.35, 0.5, sat)));
     float gold = smoothstep(0.02, 0.08, c.r - c.b) * smoothstep(0.3, 0.45, sat) * step(c.g, c.r + 0.02);
-    float white = (1.0 - smoothstep(0.1, 0.22, sat)) * smoothstep(0.3, 0.55, mx);
+    float white = (1.0 - smoothstep(mix(0.1, 0.3, bright), mix(0.22, 0.42, bright), sat)) * smoothstep(0.3, 0.55, mx) * (1.0 - blue) * (1.0 - gold);
     vec3 tint = mix(vec3(1.0), uSecondary, blue);
     tint = mix(tint, uTrim, gold);
     tint = mix(tint, uPrimary, white);
@@ -233,70 +293,3 @@ export function livery(material: THREE.MeshStandardMaterial, key: string) {
   };
 }
 
-/**
- * The sculpted wing blade: one blade cut from a Pixal3D wing pair (the half with source x above
- * a small gap, so the central hinge bar is dropped), laid out in a blade's own frame: root at the
- * origin, tip on +x at 1, outer (gold) edge toward +y, thin along z.
- */
-export interface WingModel {
-  geometry: THREE.BufferGeometry;
-  material: THREE.MeshStandardMaterial;
-  setPaint(primary: THREE.Color, secondary: THREE.Color, trim: THREE.Color): void;
-}
-
-export async function loadWingModel(url: string): Promise<WingModel> {
-  const gltf = await new GLTFLoader().loadAsync(url);
-  let src: THREE.Mesh | undefined;
-  gltf.scene.traverse((o) => {
-    if (!src && (o as THREE.Mesh).isMesh) src = o as THREE.Mesh;
-  });
-  if (!src) throw new Error('wing model has no mesh');
-  src.updateWorldMatrix(true, false);
-  const full = (src.geometry as THREE.BufferGeometry).clone().applyMatrix4(src.matrixWorld);
-  const geo = full.index ? full.toNonIndexed() : full;
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  // Keep the triangles of the +x blade.
-  const keep: number[] = [];
-  for (let t = 0; t < pos.count; t += 3) {
-    const cx = (pos.getX(t) + pos.getX(t + 1) + pos.getX(t + 2)) / 3;
-    if (cx > 0.09) keep.push(t);
-  }
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'uv'] as const) {
-    const a = geo.attributes[name] as THREE.BufferAttribute | undefined;
-    if (!a) continue;
-    const arr = new Float32Array(keep.length * 3 * a.itemSize);
-    let o = 0;
-    for (const t of keep) for (let v = 0; v < 3; v++) for (let c = 0; c < a.itemSize; c++) arr[o++] = a.getComponent(t + v, c);
-    out.setAttribute(name, new THREE.BufferAttribute(arr, a.itemSize));
-  }
-  // Root: the top of the blade; tip: its lowest point.
-  const p = out.attributes.position as THREE.BufferAttribute;
-  let maxY = -Infinity;
-  const tip = new THREE.Vector3(0, Infinity, 0);
-  for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i);
-    if (y > maxY) maxY = y;
-    if (y < tip.y) tip.set(p.getX(i), y, p.getZ(i));
-  }
-  const root = new THREE.Vector3();
-  let n = 0;
-  for (let i = 0; i < p.count; i++) if (p.getY(i) > maxY - 0.12) { root.x += p.getX(i); root.y += p.getY(i); root.z += p.getZ(i); n++; }
-  root.divideScalar(n);
-  const ex = tip.clone().sub(root);
-  const len = ex.length();
-  ex.normalize();
-  const ey = new THREE.Vector3(1, 0, 0).addScaledVector(ex, -ex.x).normalize();
-  const ez = new THREE.Vector3().crossVectors(ex, ey);
-  const basis = new THREE.Matrix4().makeBasis(ex, ey, ez).transpose();
-  out.applyMatrix4(new THREE.Matrix4().makeTranslation(-root.x, -root.y, -root.z));
-  out.applyMatrix4(basis);
-  out.applyMatrix4(new THREE.Matrix4().makeScale(1 / len, 1 / len, 1 / len));
-  out.computeBoundingSphere();
-
-  const material = (src.material as THREE.MeshStandardMaterial).clone();
-  material.side = THREE.DoubleSide;
-  material.envMapIntensity = 1.25;
-  const setPaint = livery(material, 'wing-livery');
-  return { geometry: out, material, setPaint };
-}
