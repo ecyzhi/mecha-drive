@@ -513,8 +513,8 @@ export interface Forest {
   group: THREE.Group;
   /** Hide chunks far from the camera. */
   update(camera: THREE.Camera): void;
-  /** How many trees to draw (0 to 1), and how far off the detailed and visible ones reach. */
-  setDetail(density: number, lod: number, view: number): void;
+  /** How many trees to draw (0 to 1), and how far the detailed ones reach (1 = High). */
+  setDetail(density: number, lod: number): void;
 }
 
 export function createForest(spots: TreeSpot[], seed: number, chunk = 500, viewDist = 6500): Forest {
@@ -523,7 +523,6 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 500, viewD
   const broad = [0, 1, 2].map(canopyGeometry);
   const conifer = [0, 1, 2].map(coniferGeometry);
   let lodScale = 1;
-  let view = viewDist;
   const mat = getFoliageMaterial();
   const buckets = new Map<string, TreeSpot[]>();
   for (const s of spots) {
@@ -583,13 +582,12 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 500, viewD
     update(camera) {
       for (const ch of chunks) {
         const d = ch.center.distanceTo(camera.position);
-        ch.mesh.visible = d < view;
+        ch.mesh.visible = d < viewDist;
         ch.mesh.geometry = ch.geos[d < 900 * lodScale ? 0 : d < 2200 * lodScale ? 1 : 2];
       }
     },
-    setDetail(density, lod, reach) {
+    setDetail(density, lod) {
       lodScale = lod;
-      view = viewDist * reach;
       for (const ch of chunks) ch.mesh.count = Math.max(1, Math.round(ch.total * density));
     },
   };

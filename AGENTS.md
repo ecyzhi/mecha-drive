@@ -63,6 +63,7 @@ src/world/
   bridge.ts           Arched stone footbridges with rails and lanterns
   landmarks.ts        Lantern spire (pagoda), Halo Arch, crystals, ruins
   waterfall.ts        Scrolling waterfall ribbons
+  merge.ts            mergeStatic: bakes a still set piece into one mesh per material (fewer draw calls)
   world.ts            World layout: tour route, temple, peaks, islands, bridges, trees, falls, landmarks, groundAt
 
 src/mech/
@@ -76,6 +77,7 @@ src/modes/ringRun.ts  Ring run (18 rings along the route) and timer formatting
 src/audio/audio.ts    Wind, engine, boost, ambient pads, chimes
 tools/shots.cjs       Headless screenshot and geometry check (section 6)
 tools/look.cjs        Real-GPU screenshots of fixed poses, plus frame timing (section 6)
+tools/perf.cjs        GPU time per pass, CPU time, triangles, draw calls and hitches (section 6)
 tools/turnaround.*    Dev-only page and script: the mech in front/side/back on grey, stacked under the concept sheet
 tools/trace.cjs       Cuts the mech's outline out of a turnaround image (concept sheet) as a mask and per-row spans
 tools/silhouette.cjs  Outline overlap score and overlay, concept vs our turnaround mask
@@ -123,12 +125,22 @@ tools/mech-asset.cjs  Converts the raw Pixal3D GLB into public/mech/mech.glb (JP
 | high | 96 | 0.016 | 0.5 | 2048 | default on 8+ core desktops |
 | ultra | 128 | 0.011 | 0.75 | 4096 | |
 
-**Dynamic resolution**
-- Lowers `resolutionScale` when FPS stays low and raises it when FPS is over 58.
+**Scenery detail** (`SCENERY_DETAIL` in `main.ts`, `world.setDetail`)
+- Trees have three shapes and pillars three index buffers over the same vertices; `World.update` picks one by distance. Low draws 70% of the trees and switches sooner.
+- The temple, bridges, arch and ruins go through `mergeStatic`, and the far pillars are merged into 12 sectors. Run new buildings through it too: draw calls are what slow phones down.
+- Still scenery has `matrixAutoUpdate` off. If something in `world.group` should move, exclude it in `createWorld` as the altar and floating crystals are.
+
+**Loading**
+- `boot` compiles all shaders in parallel, then `warmUp` draws everything once behind the loading screen, so nothing compiles mid-flight. `prepareMesh` does the same for the mech GLBs before they are swapped in.
+
+**Dynamic resolution** (`resolution` in `main.ts`)
+- Lowers `resolutionScale` when FPS stays under 50 for 2 s, and raises it after 5 s over 58. It never returns to a level that was too slow, and stops if a cut didn't help (a capped display), because each change reallocates every buffer.
 - With post-processing on, only the composer's buffers shrink. The canvas keeps its size, because reallocating it mid-flight showed blank frames.
 
 **Volumetric clouds** (`volumetric.ts`)
 - **Noise:** a tiling 64³ RG8 texture generated on the CPU at load. R is Perlin-Worley (shape) and G is Worley fbm (detail erosion).
+- **Weather map:** where clouds form (sea height, coverage) is baked once into a 1024² texture covering 49 km (`weatherFrag`). Working it out from noise at every step cost 8 to 18 ms a frame. Change cloud placement there, not in `density`.
+- Rays over the cloud sea stride by their height above it (`above`), so clear air is cheap.
 - **Two layers:**
   - Cloud sea: from y = −140 up to a top that rolls between about 110 and 340 m.
   - Cumulus: 1100 to 2200 m, sparse.
@@ -141,8 +153,8 @@ tools/mech-asset.cjs  Converts the raw Pixal3D GLB into public/mech/mech.glb (JP
 - Step length grows with distance (`uMinStep`, `uStepK`). The jitter is static interleaved-gradient noise, with no temporal accumulation yet.
 
 **Cost**
-- On a mid-range RTX 40-series desktop, the full-resolution cloud pass cost about 5 ms. That was measured before the half-res buffer, with the canvas scaled down and the GPU likely at low clocks.
-- With the half-res buffer the pass is roughly 4x cheaper. Re-measure on real hardware whenever you change it.
+- RTX 4060 Ti, 1920x1080, High (`tools/perf.cjs`, December 2026): 4 to 5 ms of GPU time a frame, of which clouds are 1.2 to 2.9 and the scene with shadows 1 to 3.5. Before the weather map and scenery detail it was 14 to 23 ms.
+- Re-measure with the same tool whenever you change a pass.
 
 ## 6. Checking your work
 
@@ -178,7 +190,12 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 - Pose the mech: set `__mecha.flight.position` and `.quaternion`, then press **P** (photo mode). That freezes the simulation, so every A/B shot shows the same frame.
 - Settings live in `localStorage['mecha-drive.settings.v2']`. Set `quality` and `sky` before load with `page.addInitScript`.
 
-**Performance on real GPUs**
+**Performance** (`tools/perf.cjs`)
+- `node tools/perf.cjs <url> <quality|default> <pc|phone> [tweakJS]` times fixed poses and an autopilot tour. `phone` is an iPhone-sized touch screen with the CPU slowed 4x; the GPU is still this PC's, so compare versions, not devices.
+- `POSES=start,temple`, `FLY=6` (seconds), `SHOTS=dir` (same frames as pictures), `PROFILE=1` (hottest functions), `AB='{"name":["JS on","JS off"]}'` (cost of one part).
+- Always compare `SHOTS` from before and after: a faster frame that looks different is not a win.
+
+**Performance on real GPUs, by hand**
 - Don't trust FPS from a background or hidden tab. Browsers throttle it to about 30 to 35 FPS, and dynamic resolution then shrinks the buffers.
 - Measure GPU time instead:
   1. Wrap `window.requestAnimationFrame`.
@@ -285,13 +302,13 @@ Units are metres. Y is up and the start faces north (−Z).
 ## 9. Known gaps and good next steps
 
 1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The texture still has dark streaks on the back of the calves. The sculpt's skirt is longer than the concept's and its heels are high; regenerate the sheet to change design details rather than editing the mesh.
-2. **Cloud noise at half resolution.** Static jitter shows as faint grain on cloud edges. A temporal accumulation pass would fix it: reproject the previous frame's clouds and blend about 10%.
+2. **Cloud noise at half resolution.** Static jitter shows as very faint grain on cloud edges. The clouds are now cheap enough to try more steps or a larger buffer before temporal accumulation.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.
-5. **Mobile and low-end GPUs are untested on real devices.** Touch controls exist. Check that Low quality stays above 30 FPS.
+5. **Mobile and low-end GPUs are untested on real devices.** Touch controls exist. Check that Low quality stays near 60 FPS; if it does, its 0.7 pixel ratio can go up, because phones look blurry.
 6. Possible additions the owner has shown interest in: stronger golden-hour mood (warmer key light, god rays through peaks), and more of the key-art composition (more bridges and terraces around the temple).
 7. **Title screen.** The mech is small and far away; frame it larger, beside the logo.
-8. **Frame-time spikes.** Median frame time is about 4 to 5 ms on an RTX 4060 Ti at 1280x720, but the 90th percentile spikes to 50 to 100 ms in headless runs. Check in a real browser whether that is hitching or a measurement artifact.
+8. **Loading time.** About 4 s on the owner's PC, mostly shader compiling and building the pillars on the main thread. The pillar geometry could move to a worker.
 
 ## 10. Conventions
 

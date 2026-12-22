@@ -26,8 +26,8 @@ export interface World {
   clouds: CloudSystem;
   forest: Forest;
   start: { position: THREE.Vector3; heading: number };
-  /** Scenery detail: share of trees drawn, how far fine detail reaches, and how far trees do. */
-  setDetail(density: number, lod: number, reach: number): void;
+  /** Scenery detail: share of trees drawn, and how far fine detail reaches (1 = High). */
+  setDetail(density: number, lod: number): void;
   update(t: number, camera: THREE.Camera): void;
   /** Ground height below (x, z), or -Infinity over open sky. */
   groundAt(x: number, z: number): number;
@@ -374,9 +374,10 @@ export function createWorld(seed = 1337): World {
         p.mesh.geometry = pillarGeos[i][d < 1500 * lodScale ? 0 : d < 3500 * lodScale ? 1 : 2];
       });
     },
-    setDetail(density, lod, reach) {
-      lodScale = lod;
-      forest.setDetail(density, lod, reach);
+    setDetail(density, lod) {
+      // The rocks' outlines give coarse meshes away sooner than trees do.
+      lodScale = Math.max(0.8, lod);
+      forest.setDetail(density, lod);
     },
     groundAt(x, z) {
       let best = -Infinity;

@@ -63,12 +63,12 @@ const CLOUD_QUALITY: Record<Quality, [number, number, number]> = {
   ultra: [128, 0.011, 0.75],
 };
 
-// Share of trees drawn, how far fine detail reaches and how far trees are drawn, per level.
-const SCENERY_DETAIL: Record<Quality, [number, number, number]> = {
-  low: [0.6, 0.4, 0.7],
-  medium: [0.85, 0.7, 1],
-  high: [1, 1, 1],
-  ultra: [1, 1.6, 1],
+// Share of trees drawn and how far their and the rocks' fine detail reaches, per graphics level.
+const SCENERY_DETAIL: Record<Quality, [number, number]> = {
+  low: [0.7, 0.4],
+  medium: [0.85, 0.7],
+  high: [1, 1],
+  ultra: [1, 1.6],
 };
 
 let resolutionScale = 1;
@@ -206,7 +206,26 @@ const input = new Input(canvas);
 const rig = new CameraRig(camera);
 const audio = new AudioEngine();
 const flight = new FlightModel();
-const mech = new Mech();
+/** Uploads a loaded part's textures one frame at a time and compiles its shader in the background. */
+async function prepareMesh(mesh: THREE.Mesh) {
+  const m = mesh.material as THREE.MeshStandardMaterial;
+  for (const t of new Set([m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap, m.aoMap])) {
+    if (!t) continue;
+    await new Promise(requestAnimationFrame);
+    renderer.initTexture(t);
+  }
+  await compileShaders(mesh);
+}
+/** Compiles an object's shaders in the background, side by side, instead of one by one when first drawn. */
+function compileShaders(o: THREE.Object3D) {
+  // Shaders differ between drawing to the screen (Low) and to the post-processing buffer.
+  const target = renderer.getRenderTarget();
+  renderer.setRenderTarget(settings.quality === 'low' ? null : sceneRT);
+  const compiled = renderer.compileAsync(o, camera, scene);
+  renderer.setRenderTarget(target);
+  return compiled;
+}
+const mech = new Mech(prepareMesh);
 const trails = [new Trail(34, 0.32), new Trail(34, 0.32)];
 let world: ReturnType<typeof createWorld>;
 let hud: Hud;
@@ -719,7 +738,22 @@ function tick() {
 }
 
 // ---------- Boot ----------
-function boot() {
+/**
+ * Draws every object once, on screen or not, behind the loading screen. Otherwise shaders
+ * compile and meshes upload the first time you turn toward them, which shows as a stutter.
+ */
+function warmUp() {
+  const culled: THREE.Object3D[] = [];
+  scene.traverse((o) => {
+    if (!o.frustumCulled) return;
+    o.frustumCulled = false;
+    culled.push(o);
+  });
+  renderFrame();
+  for (const o of culled) o.frustumCulled = true;
+}
+
+async function boot() {
   world = createWorld();
   scene.add(world.group);
   hud = new Hud(world);
@@ -744,10 +778,14 @@ function boot() {
   apT = 0.95;
   resetMech(world.route.getPointAt(apT), world.route.getPointAt((apT + 0.02) % 1));
   showTitle();
+  const passes = new THREE.Group();
+  if (settings.quality !== 'low') for (const m of [...cloudPass.materials, ...shaftPass.materials]) passes.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m));
+  await Promise.all([compileShaders(scene), compileShaders(passes)]);
+  warmUp();
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
   (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom, grade }, camera, mech, renderer, scene };
 }
 
-requestAnimationFrame(() => setTimeout(boot, 30));
+requestAnimationFrame(() => setTimeout(() => void boot(), 30));

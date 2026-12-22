@@ -193,6 +193,7 @@ const pct = (a, p) => (a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length
   if (FLY) {
     await page.evaluate(() => {
       window.__mecha.startFlight('free');
+      window.__perf.sync = true; // from here, so the wait below clears any queued frames
       document.querySelector('[data-act="autopilot"]').click();
     });
     await page.waitForTimeout(1000);
@@ -225,6 +226,10 @@ const pct = (a, p) => (a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length
     const f = (a) => `median ${med(a).toFixed(1)}  p90 ${pct(a, 0.9).toFixed(1)}  p99 ${pct(a, 0.99).toFixed(1)}  max ${Math.max(...a).toFixed(0)}`;
     console.log(`tour ${FLY}s: ${r.frames.length} frames, ${(r.frames.length / FLY).toFixed(0)} fps`);
     console.log(`  frame ms  ${f(r.frames)}  over 33ms: ${r.frames.filter((x) => x > 33).length}`);
+    // Hitches: when they happened, how long the frame took, and how much of it was the game's own code.
+    let at = 0;
+    const long = r.frames.map((x, i) => ({ t: (at += x) / 1000, x, cpu: r.cpu[i - 1] || 0 })).filter((h) => h.x > 33);
+    if (long.length) console.log('  hitches   ' + long.slice(0, 8).map((h) => `${h.x.toFixed(0)}ms at ${h.t.toFixed(1)}s (cpu ${h.cpu.toFixed(0)})`).join(', '));
     console.log(`  cpu ms    ${f(r.cpu)}`);
     console.log(`  gpu ms    ${f(r.gpu)}`);
   }

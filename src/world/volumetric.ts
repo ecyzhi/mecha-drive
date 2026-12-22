@@ -408,6 +408,10 @@ export class CloudPass extends Pass {
     this.quad = new FullScreenQuad(this.material);
   }
 
+  get materials(): THREE.Material[] {
+    return [this.material, this.composite];
+  }
+
   /** Step budget per pixel, how fast steps grow with distance, and the cloud buffer's resolution scale. */
   setQuality(steps: number, stepK: number, scale: number) {
     this.material.uniforms.uSteps.value = steps;
@@ -544,6 +548,10 @@ export class LightShaftPass extends Pass {
       depthWrite: false,
     });
     this.quad = new FullScreenQuad(this.material);
+  }
+
+  get materials(): THREE.Material[] {
+    return [this.material, this.add];
   }
 
   setSize(width: number, height: number) {
