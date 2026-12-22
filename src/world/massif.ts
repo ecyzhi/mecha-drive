@@ -21,8 +21,8 @@ export interface MassifSpec {
 }
 
 const BASE_Y = -260;
-const ROCK_LIT = new THREE.Color('#9d978a');
-const ROCK_DARK = new THREE.Color('#55544f');
+const ROCK_LIT = new THREE.Color('#8e8a80');
+const ROCK_DARK = new THREE.Color('#44433f');
 const FOREST = new THREE.Color('#1f3a22');
 const FOREST_LIT = new THREE.Color('#3f5f2e');
 
@@ -115,8 +115,8 @@ function buildMassif(spec: MassifSpec, res: number): THREE.BufferGeometry {
     forest.copy(FOREST).lerp(FOREST_LIT, fbm2(x * 0.006, z * 0.006, 3, seed + 9));
     const patch = fbm2(x * 0.0025, z * 0.0025, 3, seed + 3);
     const h01 = (y - BASE_Y) / (spec.height - BASE_Y);
-    const steep = THREE.MathUtils.smoothstep(ny + (patch - 0.5) * 0.35, 0.3, 0.6);
-    const trees = steep * (1 - THREE.MathUtils.smoothstep(h01, 0.7, 0.95));
+    const steep = THREE.MathUtils.smoothstep(ny + (patch - 0.5) * 0.4, 0.25, 0.5);
+    const trees = steep * (1 - THREE.MathUtils.smoothstep(h01, 0.62, 0.9));
     c.copy(rock).lerp(forest, trees);
     col[v * 3] = c.r;
     col[v * 3 + 1] = c.g;
@@ -174,7 +174,7 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
       .replace('#include <common>', '#include <common>\nvarying vec3 vMPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
       // Thinner haze than distance alone gives, so their forest and crags still read at 12 km.
-      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogDepth *= 0.62;');
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogDepth *= 0.45;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vMPos;\nuniform vec3 uCloudLit;\nuniform vec3 uCloudShade;\nuniform vec3 uHorizon;')
       .replace(
@@ -185,7 +185,7 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
   gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uCloudShade, uCloudLit, 0.6), mist);
   // Aerial depth: a cool blue veil, stronger on the far side, as distant ranges fade blue.
   float far = smoothstep(9000.0, 18000.0, length(vMPos - cameraPosition));
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizon * vec3(0.78, 0.88, 1.08), 0.22 + 0.3 * far);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, uHorizon * vec3(0.78, 0.88, 1.08), 0.14 + 0.26 * far);
 }
 #include <fog_fragment>`,
       );
