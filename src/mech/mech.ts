@@ -270,6 +270,9 @@ export class Mech {
     // buried in the armour: a round horn that clears the wing blades, as on the concept.
     const spike = new THREE.ConeGeometry(0.3, 1.5, 8).translate(0, 0.75, 0);
     add(m.bones.torso, [-1, 1].map((s) => at(spike, s * 1.68, 2.08, 0.25, 0.2, 0, -s * 1.12)));
+    // A gold cuff round each wrist, above the hand.
+    const cuff = new THREE.TorusGeometry(0.21, 0.06, 6, 24).rotateX(Math.PI / 2).scale(1, 1.6, 0.95);
+    [-1, 1].forEach((s, i) => addMat(m.bones.elbow[i], this.m.trim, [at(cuff, s * 1.84, -1.15, -0.42, 0, 0, 0)]));
   }
 
 
@@ -776,7 +779,7 @@ export class Mech {
     core.scale.set(0.9, 0.9, 1.6);
     B.add(core);
     core.add(this.at(this.lathe([[0.05, 0.5], [0.56, 0.5], [0.66, 0.42], [0.66, -0.05], [0.05, -0.05]], 'metal', 40), 0, 0, 0, Math.PI / 2, 0, 0));
-    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 48), this.m.trim), 0, 0, 0.44));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 48), this.m.metal), 0, 0, 0.44));
     core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.04, 12, 48), this.m.glow), 0, 0, 0.51));
     core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.4, 40), this.m.frame), 0, 0, 0.505));
     core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 12, 40), this.m.glow), 0, 0, 0.52));
