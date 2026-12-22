@@ -8,7 +8,7 @@ let lampMat: THREE.MeshStandardMaterial | null = null;
  * A gently arched stone footbridge from a to b (deck surface points), with a thick
  * arch under each end, posts, timber rails and a few warm lanterns.
  */
-export function createBridge(a: THREE.Vector3, b: THREE.Vector3, width = 13): THREE.Group {
+export function createBridge(a: THREE.Vector3, b: THREE.Vector3, width = 16): THREE.Group {
   stoneMat ??= new THREE.MeshStandardMaterial({ color: '#b9a78d', roughness: 0.92, flatShading: true });
   woodMat ??= new THREE.MeshStandardMaterial({ color: '#6b4a32', roughness: 0.8 });
   lampMat ??= new THREE.MeshStandardMaterial({ color: '#ffd38a', emissive: '#ffb45a', emissiveIntensity: 2.2 });
@@ -49,7 +49,7 @@ export function createBridge(a: THREE.Vector3, b: THREE.Vector3, width = 13): TH
     deck.setMatrixAt(i, m.compose(p.copy(mid).addScaledVector(up, -0.7 * k), q, s.set(1, 1, segLen)));
     // The arch under the deck is deep at the ends and thin in the middle.
     const tm = (t0 + t1) / 2;
-    const depth = (1.2 + 11 * Math.pow(1 - Math.sin(Math.PI * tm), 2)) * k;
+    const depth = (2.8 + 12 * Math.pow(1 - Math.sin(Math.PI * tm), 2)) * k;
     under.setMatrixAt(i, m.compose(p.copy(mid).addScaledVector(up, -1.4 * k - depth / 2), q, s.set(1, depth, segLen)));
     for (const sd of [-1, 1]) {
       const rp = p.copy(mid).addScaledVector(side, sd * (width / 2 - 0.45 * k)).addScaledVector(up, 2.6 * k);

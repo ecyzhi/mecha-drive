@@ -203,7 +203,7 @@ export function createWorld(seed = 1337): World {
     const a = bridgeIslands[i];
     const b = bridgeIslands[i + 1];
     const pa = rimPoint(a, new THREE.Vector3(b.x, b.y, b.z));
-    bridges.add(createBridge(pa, rimPoint(b, pa), 11));
+    bridges.add(createBridge(pa, rimPoint(b, pa), 14));
   }
   group.add(mergeStatic(bridges));
 
