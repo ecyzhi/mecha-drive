@@ -41,7 +41,8 @@ function imageBytes(j, bin, i) {
   // Where each texel sits on the body, from the triangles laid out in UV space (source units,
   // facing +Z, about 1 tall). 0: no surface, 1: body, 2: helmet away from the eyes (no glow),
   // 3: hip plates and shins, whose white plates get a gold rim where they meet the dark frame.
-  const ZR = 1024;
+  // 2048, the texture's own size, so painted edges don't show a sawtooth up close.
+  const ZR = 2048;
   const zone = new Uint8Array(ZR * ZR);
   const zoneAt = (x, y, z, nx, ny) => {
     if (y > 0.365) {
@@ -56,7 +57,11 @@ function imageBytes(j, bin, i) {
       if (y <= -0.462 && y > -0.483 && Math.abs(nx) > 0.35) return 7;
     }
     // The heel block is charcoal grey, not the navy the bake gave it.
-    if (Math.abs(x) > 0.07 && y < -0.437 && z <= 0.02) return 8;
+    // From y −0.431 so the band at the top of its back is covered too, under the guard's rim.
+    if (Math.abs(x) > 0.07 && y < -0.431 && z <= 0.02) return 8;
+    // Above that the heel's top band shares its heights with the guard's rim: zone 9 turns only
+    // its navy texels charcoal, so the white guard keeps its colour.
+    if (Math.abs(x) > 0.07 && y < -0.40 && z <= 0.03) return 9;
     // Shins: a single gold line on the upper shin, running diagonally down from the outer side
     // under the knee to the front, like the concept's. Angle 0 faces forward, positive is outward.
     if (y > -0.27 && y < -0.165) {
@@ -197,6 +202,10 @@ function imageBytes(j, bin, i) {
               // The foot's upper turns pearl, keeping some of its shading.
               const v = 0.74 + mx * 0.2;
               px[i] = v * 0.96 * 255; px[i + 1] = v * 0.96 * 255; px[i + 2] = v * 255;
+            }
+            if (zn === 9 && h > 200 && h < 300 && s > 0.15 && mx < 0.7) {
+              const v = 0.2 + mx * 0.35;
+              px[i] = v * 255; px[i + 1] = v * 255; px[i + 2] = v * 1.05 * 255;
             }
             if (zn === 8) {
               const v = 0.2 + mx * 0.35;

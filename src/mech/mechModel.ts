@@ -188,6 +188,19 @@ export async function loadMechModel(url: string, height: number, lift: number): 
     skinIndex[i * 4 + 1] = b2;
     skinWeight[i * 4] = 1 - w2;
     skinWeight[i * 4 + 1] = w2;
+    // The heel, sole and toe are one rigid piece too: only the ankle inside the guard bends.
+    // Bent half with the shin, the block heel folds flat in flight.
+    const sole = Math.abs(p.x) > 0.07 ? THREE.MathUtils.smoothstep(-p.y, 0.42, 0.437) : 0;
+    if (sole > 0) {
+      const s = p.x > 0 ? -1 : 1;
+      const foot = bi(`foot${s}`);
+      const was = b1 === foot ? 1 - w2 : b2 === foot ? w2 : 0;
+      const w = was + (1 - was) * sole;
+      skinIndex[i * 4] = foot;
+      skinIndex[i * 4 + 1] = bi(`knee${s}`);
+      skinWeight[i * 4] = w;
+      skinWeight[i * 4 + 1] = 1 - w;
+    }
     // The helmet and its horns are one rigid piece: only the neck below them bends.
     const h = Math.abs(p.x) < 0.1 ? THREE.MathUtils.smoothstep(p.y, 0.372, 0.395) : 0;
     if (h > 0) {

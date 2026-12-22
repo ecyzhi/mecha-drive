@@ -274,13 +274,24 @@ export class Mech {
     // A wide white band closes the end of each forearm, gold on its inner side facing the leg.
     const W = { y: -0.86, z: -0.42, r: 0.3, h: 0.26 };
     const ring = (r0: number, r1: number, h: number) => [[r0, -h / 2], [r1, -h / 2], [r1 + 0.01, h / 2], [r0, h / 2], [r0, -h / 2]].map(([x, y]) => new THREE.Vector2(x, y));
-    const band = new THREE.LatheGeometry(ring(W.r - 0.05, W.r, W.h), 24);
+    // The forearm is roughly square there, so the round band is pushed out at its corners to cover them.
+    const square = (g: THREE.BufferGeometry) => {
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i);
+        const k = Math.hypot(x, z) / Math.pow(Math.abs(x) ** 5 + Math.abs(z) ** 5, 0.2);
+        p.setXYZ(i, x * k, p.getY(i), z * k);
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+    const band = square(new THREE.LatheGeometry(ring(W.r - 0.05, W.r, W.h), 32));
     // Lathe angle 0 is +z (the back) and π/2 is +x: the inner side of side s is at −s·π/2;
     // the gold turns a little toward the back, as on the concept, and doesn't show in profile.
-    const inner = (s: number) => new THREE.LatheGeometry(ring(W.r - 0.03, W.r + 0.015, W.h * 0.55), 12, -s * (Math.PI / 2 - 0.5) - 1.1, 2.2);
+    const inner = (s: number) => square(new THREE.LatheGeometry(ring(W.r - 0.03, W.r + 0.015, W.h * 0.55), 12, -s * (Math.PI / 2 - 0.5) - 1.1, 2.2));
     [-1, 1].forEach((s, i) => {
-      addMat(m.bones.elbow[i], this.m.pearl, [at(band, s * 1.84, W.y, W.z, 0, 0, 0)]);
-      addMat(m.bones.elbow[i], this.m.trim, [at(inner(s), s * 1.84, W.y, W.z, 0, 0, 0)]);
+      addMat(m.bones.elbow[i], this.m.pearl, [at(band, s * 1.865, W.y, W.z, 0, 0, 0)]);
+      addMat(m.bones.elbow[i], this.m.trim, [at(inner(s), s * 1.865, W.y, W.z, 0, 0, 0)]);
     });
   }
 
@@ -1172,9 +1183,7 @@ export class Mech {
       const s = leg.side;
       b.hip[i].rotation.set(leg.hip.rotation.x - (s < 0 ? 0.1 : 0.06), 0, leg.hip.rotation.z - s * 0.15);
       b.knee[i].rotation.set(leg.knee.rotation.x + 0.27, 0, 0);
-      // In flight the sculpt's feet point a little further back, so the white instep and toe show past the ankle guard.
-      const pointed = THREE.MathUtils.clamp((0.17 - leg.foot.rotation.x) / 1.32, 0, 1);
-      b.foot[i].rotation.set(leg.foot.rotation.x - 0.17 - 0.45 * pointed, s * (leg.foot.rotation.y + 0.4), s * (leg.foot.rotation.z + 0.2));
+      b.foot[i].rotation.set(leg.foot.rotation.x - 0.17, s * (leg.foot.rotation.y + 0.4), s * (leg.foot.rotation.z + 0.2));
     }
     for (const arm of this.arms) {
       const i = arm.side < 0 ? 0 : 1;
