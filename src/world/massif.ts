@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { fbm2, mulberry32, noise2 } from '../core/noise';
+import { atmosphereUniforms } from './atmosphere';
 
 /**
  * Mountain massifs: broad granite mountains rising out of the cloud sea beyond the flight
@@ -20,10 +21,10 @@ export interface MassifSpec {
 }
 
 const BASE_Y = -260;
-const ROCK_LIT = new THREE.Color('#cbbfa6');
-const ROCK_DARK = new THREE.Color('#6d675d');
-const FOREST = new THREE.Color('#34502c');
-const FOREST_LIT = new THREE.Color('#58763a');
+const ROCK_LIT = new THREE.Color('#9d978a');
+const ROCK_DARK = new THREE.Color('#55544f');
+const FOREST = new THREE.Color('#1f3a22');
+const FOREST_LIT = new THREE.Color('#3f5f2e');
 
 /** Ridged noise in [0, 1]: sharp crests, broad valleys. */
 function ridged(x: number, z: number, seed: number, octaves = 5) {
@@ -62,10 +63,13 @@ function buildMassif(spec: MassifSpec, res: number): THREE.BufferGeometry {
       body = Math.max(body, s.h * Math.exp(-d * 1.9));
     }
     const skirt = Math.pow(1 - r01, 1.4);
-    const ridge = ridged(lx / 1400 + seed, lz / 1400, seed);
+    // Domain warp so ridges wander instead of radiating evenly.
+    const wx = (fbm2(lx / 2200, lz / 2200, 3, seed + 21) - 0.5) * 1800;
+    const wz = (fbm2(lx / 2200 + 9, lz / 2200, 3, seed + 22) - 0.5) * 1800;
+    const ridge = ridged((lx + wx) / 1400 + seed, (lz + wz) / 1400, seed);
     // Steep granite crags: the ridges sharpen into spires near the summits.
-    const crag = Math.pow(ridged(lx / 520 + seed * 2, lz / 520, seed + 40, 4), 2.5);
-    const h = height * (0.72 * body + 0.12 * skirt) * (0.6 + 0.5 * ridge) + height * 0.3 * crag * body;
+    const crag = Math.pow(ridged((lx + wx) / 520 + seed * 2, (lz + wz) / 520, seed + 40, 4), 2.5);
+    const h = height * (0.72 * body + 0.12 * skirt) * (0.42 + 0.85 * ridge) + height * 0.3 * crag * body;
     return BASE_Y + (h - BASE_Y) * Math.min(1, (1 - r01) * 6);
   };
   const pos: number[] = [];
@@ -109,7 +113,7 @@ function buildMassif(spec: MassifSpec, res: number): THREE.BufferGeometry {
     forest.copy(FOREST).lerp(FOREST_LIT, fbm2(x * 0.006, z * 0.006, 3, seed + 9));
     const patch = fbm2(x * 0.0025, z * 0.0025, 3, seed + 3);
     const h01 = (y - BASE_Y) / (spec.height - BASE_Y);
-    const steep = THREE.MathUtils.smoothstep(ny + (patch - 0.5) * 0.35, 0.62, 0.86);
+    const steep = THREE.MathUtils.smoothstep(ny + (patch - 0.5) * 0.35, 0.3, 0.6);
     const trees = steep * (1 - THREE.MathUtils.smoothstep(h01, 0.7, 0.95));
     c.copy(rock).lerp(forest, trees);
     col[v * 3] = c.r;
@@ -130,7 +134,7 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
     const d = 12000 + rand() * 2500;
     specs.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, radius: 2400 + rand() * 1400, height: 3000 + rand() * 2200, seed: Math.floor(rand() * 1e6) });
   }
-  const res = Math.round(150 * detail);
+  const res = Math.round(110 * detail);
   const geos = specs.map((s) => buildMassif(s, res));
   // One geometry: index offsets shift per massif.
   const merged = new THREE.BufferGeometry();
@@ -159,6 +163,27 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
   merged.setIndex(I);
   merged.computeBoundingSphere();
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  // The cloud sea swallows each mountain's foot instead of cutting it off on a line.
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
+    sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMPos = (modelMatrix * vec4(transformed, 1.0)).xyz;')
+      // Thinner haze than distance alone gives, so their forest and crags still read at 12 km.
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvFogDepth *= 0.62;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMPos;\nuniform vec3 uCloudLit;\nuniform vec3 uCloudShade;')
+      .replace(
+        '#include <fog_fragment>',
+        `{
+  float w = sin(vMPos.x * 0.0011 + vMPos.z * 0.0007) * 0.5 + sin(vMPos.z * 0.0013 - vMPos.x * 0.0004) * 0.5;
+  float mist = smoothstep(650.0 + 220.0 * w, 40.0, vMPos.y);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(uCloudShade, uCloudLit, 0.6), mist);
+}
+#include <fog_fragment>`,
+      );
+  };
   const mesh = new THREE.Mesh(merged, mat);
   mesh.name = 'massifs';
   mesh.castShadow = false;

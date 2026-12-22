@@ -129,7 +129,8 @@ vec4 kRock(vec2 sp) {
   float strata = rk.y;
   float grain = rk.z;
   vec3 rock = mix(uRockDark, uRockLit, clamp(0.2 + 0.75 * streak, 0.0, 1.0));
-  rock *= 0.9 + 0.14 * strata;
+  // Strata only faintly: the references read as vertical columns, not a layer cake.
+  rock *= 0.95 + 0.07 * strata;
   rock *= 0.88 + 0.22 * grain;
   // Dark water stains running down from the rim.
   float stain = smoothstep(0.5, 0.78, rk.w);
@@ -255,7 +256,9 @@ export function createPillar(spec: PillarSpec): Pillar {
     const here = slab(ci);
     const next = slab(ci + 1);
     // Flat face, then a quick step into the neighbour at the joint.
-    const off = here + (next - here) * smoothstep(0.86, 1.0, f);
+    // The temple's flat summit keeps a calmer rim, so its terraces sit on rock.
+    const amp = spec.flat ? 0.3 : 1;
+    const off = (here + (next - here) * smoothstep(0.86, 1.0, f)) * amp;
     const joint = 1 - smoothstep(0.0, 0.07, Math.min(f, 1 - f));
     return { off, joint };
   };
@@ -276,8 +279,8 @@ export function createPillar(spec: PillarSpec): Pillar {
     // Each pillar has its own phase, so ledges on neighbours do not line up at the same heights.
     const f = (y + (seed % 97) * 7.3) / bh;
     const k = Math.floor(f);
-    const a = (bandHash(k, seed) - 0.5) * 0.2;
-    const b = (bandHash(k - 1, seed) - 0.5) * 0.2;
+    const a = (bandHash(k, seed) - 0.5) * 0.1;
+    const b = (bandHash(k - 1, seed) - 0.5) * 0.1;
     return 1 + b + (a - b) * smoothstep(0, 0.1, f - k);
   };
   // Necks and bulges along the height, and a wide, buttressed foot in the clouds.
