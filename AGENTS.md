@@ -279,7 +279,7 @@ Units are metres. Y is up and the start faces north (−Z).
 **Scenery**
 - **Temple summit:**
   - A flat-topped pillar at (0, −600), 620 m high, radius 235.
-  - The temple faces south. Its front terrace sits on the south rim (`rimRadius(π/2) × 1.1`) so the battered retaining wall shows on the cliff. The group is scaled 1.3. A waterfall pours off the west side.
+  - The temple faces south. Its front terrace sits on the south rim (`rimRadius(π/2)`); past the rim, the 32 m retaining wall's foot shows as a slab floating over the drop. The group is scaled 1.3. A waterfall pours off the west side.
 - **Stone forest** (`karst.ts`): the bridged summits east of the temple, a ring of massive pillars, up to 30 random clusters of 3 to 9 pillars capped below the tour route, and 110 low-detail pillars at 9.8 to 16.3 km. Pillar feet start at y = −420 and fade into mist under the cloud sea.
 - **Bridges** link the temple to the first bridged summit and the summits to each other.
 - **Forests:** trees cover every summit, some cling to cliff faces, and courtyard trees come from `createTemple().trees`. They are one chunked instanced forest (`createForest`).
