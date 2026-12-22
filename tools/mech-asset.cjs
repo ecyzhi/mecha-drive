@@ -58,6 +58,11 @@ function imageBytes(j, bin, i) {
       const th0 = 0.25 + 0.75 * t;
       if (Math.abs(th - th0) < 0.07) return 3;
     }
+    // The backpack's face, where the coded ring core sits: its baked glow would show as a wide
+    // pale ring around the coded one, so it is painted dark metal.
+    if (Math.abs(x) < 0.1 && y > 0.15 && y < 0.35 && z < -0.085) return 4;
+    // The upper back around the backpack is navy in the concept, not white.
+    if (Math.abs(x) < 0.15 && y > 0.17 && y < 0.34 && z < -0.02) return 5;
     return 1;
   };
   for (let t = 0; t < idx32.length; t += 3) {
@@ -162,6 +167,16 @@ function imageBytes(j, bin, i) {
               // Gold rim along the edge of the white plate, as in the concept.
               const v = Math.min(1, 0.55 + mx * 0.45);
               px[i] = v * 0.86 * 255; px[i + 1] = v * 0.68 * 255; px[i + 2] = v * 0.32 * 255;
+            }
+            if (zn === 4 && (green || cyan || (h > 150 && h < 215 && s > 0.12))) {
+              const v = 0.2 + mx * 0.25;
+              px[i] = v * 0.9 * 255; px[i + 1] = v * 0.93 * 255; px[i + 2] = v * 255;
+              green = cyan = false;
+            }
+            if (zn === 5 && !green && !cyan && s < 0.2 && mx > 0.5) {
+              // White plates on the shoulder blades turn navy, keeping their shading.
+              const v = 0.2 + mx * 0.18;
+              px[i] = v * 0.42 * 255; px[i + 1] = v * 0.54 * 255; px[i + 2] = v * 255;
             }
             if (green || cyan) {
               const e = Math.min(255, mx * 255 * 1.1);

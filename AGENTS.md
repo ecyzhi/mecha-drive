@@ -69,7 +69,7 @@ src/world/
 
 src/mech/
   mech.ts             The mech: coded wings, thrusters, paints and animation, plus the coded body as a fallback (see section 7)
-  mechModel.ts        Loads public/mech/mech.glb (skinned onto a small skeleton) and wings.glb, livery recolouring
+  mechModel.ts        Loads public/mech/mech.glb (skinned onto a small skeleton, feet and backpack reshaped), livery recolouring
   flight.ts           Arcade flight model, landing, collisions, bounds
   trail.ts            Wing-tip ribbon trails
 
@@ -215,7 +215,9 @@ How the GLB was made, all on the owner's PC (RTX 4060 Ti):
 3. `tools/comfy/pixal3d_mech_api.json` (Pixal3D multi-view, TRELLIS.2 decoders; about 8.7 GB of models) builds the textured mesh, decimated to 60K faces with 2K baked textures. It is API format on purpose: comfy-cli's conversion of the UI template drops the `ImageCropV2` crop boxes and feeds the default 512 px corner crop for all four views.
 4. `node tools/mech-asset.cjs <raw.glb> public/mech/mech.glb` re-encodes the textures as JPEG, lifts the navy, turns green or pink glows cyan (pink is painted navy) and bakes an emissive mask for the core and eyes. It also maps each texel to its place on the body (from the triangles in UV space) to paint stray glow on the helmet back to pearl and draw a gold line down each shin; the zones are in `zoneAt`, in source units, so re-measure them if the GLB is regenerated.
 
-**Sculpted wings.** `public/mech/wings.glb` (16K triangles) is a wing pair made the same way: `tools/comfy/qwen21_wing_edit.json` asks Qwen Image 2.1 Edit for the wings alone (front, edge-on and back) from a winged, straightened copy of the concept; that sheet is laid out as front, side, back, side mirrored (`wing-4view-sheet.png`) and run through the Pixal3D graph with `DecimateMesh` at 16000. `loadWingModel` keeps the +x blade, puts its root at the origin and its tip on +x at length 1, and `Mech.useWings` swaps it in for each coded blade (scaled to the blade's length; the coded blade stays as the fallback). Textures for both go through `tools/mech-asset.cjs`, which also evens out grey blotches on the pearl armour.
+**Wings are coded.** A sculpted wing pair (`wings.glb`, made the same way) was tried and dropped on 2026-12-22: its blades read as streaky, broad panels. `buildWing` makes each blade from extruded plates: navy, broad at the root with the leading edge bent out a fifth of the way along, tapering hard into a gold tip, with a gold leading edge, a gold root cap and dark panel lines, all over a navy hinge housing with a gold band. Trim parts are deeper than the bevelled blade (0.28 m) or they hide inside it. Folded they hang about 27 degrees from vertical with the tips near the shins (`folded`, sweep −0.16, twist 0.25); with the sculpted body loaded the mounts move in to x = ±1.08 against the backpack.
+
+**Reshaping the sculpt at load.** `shapeFeet` tapers each block heel into a spike raked back and draws the toe to a point, around each foot's own heel and toe line. `shapeBack` flattens the backpack (z beyond −0.06 in source units, by 0.6). The coded ring core sits on it at 0.68 scale with thin cyan rings, and a navy chevron with a gold rim goes under it. `tools/mech-asset.cjs` paints the backpack face dark metal (zone 4, so its baked glow doesn't ring the coded core) and the white plates on the shoulder blades navy (zone 5).
 
 `mechModel.ts` scales the mesh to 10 m, turns it to face −Z, and skins it by nearest bone segment (torso, head, shoulders, elbows, hips, knees, feet). The joint positions in source-mesh units are in `J` at the top; if the GLB is regenerated, re-measure them (slice the mesh by height). `Mech.update` still animates the coded joints; `poseModel` copies each joint's offset from the coded standing pose onto the bones, since the sculpt already stands. Paints recolour the texture's white, navy and gold through a shader hook, relative to the Seraph colours.
 
@@ -304,7 +306,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The body was regenerated from a refined sheet (`tools/comfy/qwen21_refine.json`: shorter hip armour, clean calves, sleek head on a thin neck); its heels are still high. The sculpt's back core bakes as a soft blob, so the coded ring core is kept on top of it. Regenerate the sheet to change design details rather than editing the mesh.
+1. **Mech fidelity.** The body is a sculpted GLB and the wings are coded (section 7). Its heels are high in the sculpt and tapered at load (`shapeFeet`); the helmet crest is thicker than the concept's, and the dark paints (Midnight Gold, Ember Hawk) leave white patches on the calves, thighs and forearms. Small shape fixes can be made at load; regenerate the sheet for bigger design changes.
 2. **Cloud noise at half resolution.** Static jitter shows as very faint grain on cloud edges. The clouds are now cheap enough to try more steps or a larger buffer before temporal accumulation.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.

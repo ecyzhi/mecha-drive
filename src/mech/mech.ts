@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { loadMechModel, type MechModel, type WingModel } from './mechModel';
+import { loadMechModel, type MechModel } from './mechModel';
 import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
@@ -138,7 +138,6 @@ export class Mech {
   private paint?: Paint;
   /** Resolves once the sculpted body is in place (or has failed and the coded one stays). */
   readonly ready: Promise<void>;
-  private wingModel?: WingModel;
   private spread = 1;
   private t = 0;
 
@@ -192,13 +191,20 @@ export class Mech {
       const mount = w.sweep.parent!;
       mount.position.y = Y(8.35);
       mount.position.z = 1.3;
+      // In against the backpack's sides, so the hinge housings meet it instead of floating.
+      mount.position.x = w.side * 1.08;
     }
     // The sculpted backpack carries the wing roots, so the coded housings go.
     this.wingRoots.removeFromParent();
     // The sculpt's core bakes as a soft cyan blob; set the crisp coded ring on its face.
     if (this.core) {
       this.body.add(this.core);
-      this.core.position.z = 0.9;
+      // Smaller than the coded body's, as on the concept, on the flattened backpack's face.
+      this.core.scale.set(0.68, 0.68, 0.9);
+      this.core.position.set(0, Y(7.8), 1.0);
+      // The gold chevron under the ring: a navy plate with a broad gold rim.
+      const chev = this.rimmed([[-0.3, 0.16], [0.3, 0.16], [0.13, -0.3], [-0.13, -0.3]], 0.08, 'secondary', { pillow: 0.15 }, 0.07);
+      this.body.add(this.at(chev, 0, Y(7.05), 1.02, 0.12));
     }
     if (this.paint) this.setPaint(this.paint);
   }
@@ -609,9 +615,9 @@ export class Mech {
     B.add(core);
     core.add(this.at(this.lathe([[0.05, 0.5], [0.56, 0.5], [0.66, 0.42], [0.66, -0.05], [0.05, -0.05]], 'metal', 40), 0, 0, 0, Math.PI / 2, 0, 0));
     core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 48), this.m.trim), 0, 0, 0.44));
-    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.085, 12, 48), this.m.glow), 0, 0, 0.51));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.04, 12, 48), this.m.glow), 0, 0, 0.51));
     core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.4, 40), this.m.frame), 0, 0, 0.505));
-    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 12, 40), this.m.glow), 0, 0, 0.52));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 12, 40), this.m.glow), 0, 0, 0.52));
     core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.1, 24), this.m.frame), 0, 0, 0.522));
     // Gold chevron under the core.
     B.add(this.at(this.rimmed([[-0.32, 0.2], [0.32, 0.2], [0.14, -0.32], [-0.14, -0.32]], 0.1, 'trim', { pillow: 0.15 }, 0.03, 'secondary'), 0, Y(6.95), 0.42, 0.2));
@@ -806,6 +812,15 @@ export class Mech {
     const pivot = new THREE.Group();
     sweep.add(pivot);
     const blades: Blade[] = [];
+    // A navy hinge housing with a gold band over both blade roots, so no cut root shows.
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.42, 20), this.m.secondary);
+    hinge.rotation.x = Math.PI / 2;
+    hinge.position.set(0.22, 0, 0);
+    pivot.add(hinge);
+    const hband = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 20), this.m.trim);
+    hband.rotation.x = Math.PI / 2;
+    hband.position.set(0.22, 0, 0);
+    pivot.add(hband);
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
       { L: 6.0, w: 1.3, z: 0.07, folded: 1.4, open: 0.5 },
@@ -821,14 +836,16 @@ export class Mech {
       const tip = L * 0.88;
       const coded = new THREE.Group();
       fp.add(coded);
-      // Navy plank: a long, gently tapering blade cut diagonally into a gold tip.
+      // Navy blade: broad at the root, its leading edge bending out a little a fifth of the way
+      // along, then tapering hard to a diagonal cut into a gold tip.
+      const kx = L * 0.2;
+      const lead: P2[] = [[0, d.w * 0.42], [kx, d.w * 0.55], [tip, d.w * 0.1]];
       coded.add(
         this.plate(
           [
             [0, -d.w * 0.5],
             [tip, -d.w * 0.06],
-            [tip, d.w * 0.1],
-            [0, d.w * 0.45],
+            ...lead.slice().reverse(),
           ],
           0.16,
           'wing',
@@ -847,11 +864,27 @@ export class Mech {
           0.025,
         ),
       );
-      // Gold leading edge along the outer side.
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(tip, d.w * 0.35), 0.08, 0.12), this.m.trim);
-      edge.position.set(tip / 2, d.w * 0.275 + 0.02, 0);
-      edge.rotation.z = Math.atan2(d.w * 0.1 - d.w * 0.45, tip);
-      coded.add(edge);
+      // Gold leading edge, in two runs either side of the bend.
+      for (let k = 0; k < 2; k++) {
+        const [ax, ay] = lead[k], [bx, by] = lead[k + 1];
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(bx - ax, by - ay) + 0.06, 0.1, 0.3), this.m.trim);
+        edge.position.set((ax + bx) / 2, (ay + by) / 2 + 0.035, 0);
+        edge.rotation.z = Math.atan2(by - ay, bx - ax);
+        coded.add(edge);
+      }
+      // A gold cap over the root, and dark panel lines down and across the blade.
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, d.w * 1.02 + 0.12, 0.31), this.m.trim);
+      cap.position.set(0.21, -d.w * 0.03, 0);
+      coded.add(cap);
+      const seam = new THREE.Mesh(new THREE.BoxGeometry(tip * 0.62, 0.04, 0.29), this.m.frame);
+      seam.position.set(tip * 0.55, d.w * 0.06, 0);
+      seam.rotation.z = Math.atan2(d.w * 0.02 - d.w * 0.1, tip * 0.62);
+      coded.add(seam);
+      for (const fx of [0.34, 0.62]) {
+        const cross = new THREE.Mesh(new THREE.BoxGeometry(0.04, d.w * (0.9 - fx * 0.75), 0.29), this.m.frame);
+        cross.position.set(tip * fx, d.w * (0.04 - fx * 0.12), 0);
+        coded.add(cross);
+      }
       // Energy sheet trailing below the blade in flight.
       fp.add(this.energyBlade(L * 0.95, 1.8, 0.35));
       if (i === 0) {
@@ -870,7 +903,6 @@ export class Mech {
   setPaint(p: Paint) {
     this.paint = p;
     this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
-    this.wingModel?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
@@ -912,12 +944,12 @@ export class Mech {
       // Folded, the blades hang flat behind the back with their tips leaning back, so they show
       // broad from behind and as a thin diagonal from the side.
       w.sweep.rotation.y = lerp(0, -0.16, open);
-      w.sweep.rotation.x = lerp(-0.27, 0, open);
+      w.sweep.rotation.x = lerp(-0.16, 0, open);
       const flex = -0.16 * open + s.pitchRate * 0.03 + w.side * s.rollRate * 0.05;
       w.pivot.rotation.y += (flex - w.pivot.rotation.y) * k(5);
       w.blades.forEach((b, i) => {
         b.pivot.rotation.z = -(lerp(b.folded, b.open, sp) + Math.sin(this.t * 1.6 + i * 0.7) * 0.012 * open);
-        b.twist.rotation.x = lerp(0.75, 0, open);
+        b.twist.rotation.x = lerp(0.25, 0, open);
       });
     }
 
