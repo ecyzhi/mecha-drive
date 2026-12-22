@@ -193,10 +193,10 @@ export class Mech {
       // Hinge lower and further back, behind the sculpted backpack, so the blades clear it.
       const mount = w.sweep.parent!;
       // Low enough that the roots tuck behind the pauldrons.
-      mount.position.y = Y(8.3);
-      mount.position.z = 1.3;
-      // In against the backpack's sides, so the hinge housings meet it instead of floating.
-      mount.position.x = w.side * 1.08;
+      mount.position.y = Y(8.45);
+      mount.position.z = 1.35;
+      // Just outside the backpack, so the blade tops rise behind the pauldrons.
+      mount.position.x = w.side * 1.32;
     }
     // The sculpted backpack carries the wing roots, so the coded housings go.
     this.wingRoots.removeFromParent();
@@ -490,7 +490,7 @@ export class Mech {
   }
 
   /**
-   * Draws every blade and hinge of both wings as one skinned mesh per material. Each part's
+   * Draws every blade of both wings as one skinned mesh per material. Each part's
    * mesh is swapped for a bone holding its transform, so the wing animation moves the bones
    * as it moved the meshes, and the wings cost a handful of draw calls instead of a dozen and more.
    */
@@ -902,7 +902,7 @@ export class Mech {
     this.legs.push({ hip, knee, foot, side: s });
   }
 
-  /** Two long navy blades per side with gold tips, hinged high on the back. */
+  /** Two navy blades a side, stacked so they read as one tapering wedge, mounted high on the back. */
   private buildWing(B: THREE.Group, s: number) {
     const mount = new THREE.Group();
     mount.position.set(s * 1.28, Y(8.75), 0.8);
@@ -914,20 +914,10 @@ export class Mech {
     const pivot = new THREE.Group();
     sweep.add(pivot);
     const blades: Blade[] = [];
-    // A navy hinge housing with a gold band over both blade roots, so no cut root shows.
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.6, 20), this.m.secondary);
-    hinge.rotation.x = Math.PI / 2;
-    hinge.position.set(0.22, 0, 0);
-    pivot.add(hinge);
-    const hband = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 20), this.m.trim);
-    hband.rotation.x = Math.PI / 2;
-    hband.position.set(0.22, 0, 0);
-    hband.userData.noShadow = true;
-    pivot.add(hband);
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 6.2, w: 0.8, z: 0.07, folded: 1.25, open: 0.5 },
-      { L: 5.5, w: 0.7, z: -0.09, folded: 1.42, open: 1.05 },
+      { L: 5.7, w: 1.3, z: 0.04, folded: 1.37, open: 0.5 },
+      { L: 5.0, w: 0.9, z: -0.04, folded: 1.37, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -936,49 +926,60 @@ export class Mech {
       const fp = new THREE.Group();
       bp.add(fp);
       const L = d.L;
-      const tip = L * 0.88;
+      const tip = L * 0.94;
       const coded = new THREE.Group();
       fp.add(coded);
       // Navy blade: broad at the root, its leading edge bending out a little a fifth of the way
       // along, then tapering hard to a diagonal cut into a gold tip.
-      const kx = L * 0.2;
-      const lead: P2[] = [[0, d.w * 0.42], [kx, d.w * 0.55], [tip, d.w * 0.1]];
+      // A straight wedge, widest at the root and tapering evenly into a short gold cap.
+      // Its top rises past the root into a point.
+      const lead: P2[] = [[-0.45, d.w * 0.42], [0.15, d.w * 0.5], [tip, d.w * 0.05]];
       coded.add(
         this.plate(
           [
             [0, -d.w * 0.5],
-            [tip, -d.w * 0.06],
+            [tip, -d.w * 0.03],
             ...lead.slice().reverse(),
           ],
-          0.16,
+          0.1,
           'wing',
-          0.06,
+          0.03,
         ),
       );
       coded.add(
         this.plate(
           [
-            [tip - 0.02, -d.w * 0.06],
-            [L, d.w * 0.02],
-            [tip - 0.02, d.w * 0.1],
+            [tip - 0.02, -d.w * 0.03],
+            [L, d.w * 0.01],
+            [tip - 0.02, d.w * 0.05],
           ],
           0.09,
           'trim',
           0.025,
         ),
       );
-      // Gold leading edge, in two runs either side of the bend.
-      for (let k = 0; k < 2; k++) {
-        const [ax, ay] = lead[k], [bx, by] = lead[k + 1];
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(bx - ax, by - ay) + 0.06, 0.08, 0.17), this.m.trim);
-        edge.position.set((ax + bx) / 2, (ay + by) / 2 + 0.07, 0);
+      // Gold on the pointed top and down the leading edge for the upper 45% of the blade, as on the concept.
+      for (let k = 0; k < lead.length - 1; k++) {
+        const [ax, ay] = lead[k];
+        const f = k === 0 ? 1 : 0.45;
+        const bx = ax + (lead[k + 1][0] - ax) * f, by = ay + (lead[k + 1][1] - ay) * f;
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(bx - ax, by - ay) + 0.06, 0.08, 0.1), this.m.trim);
+        edge.position.set((ax + bx) / 2, (ay + by) / 2 + 0.04, 0);
         edge.rotation.z = Math.atan2(by - ay, bx - ax);
         coded.add(edge);
       }
-      // A gold cap over the root, and dark panel lines down and across the blade.
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.42, d.w * 1.02 + 0.12, 0.31), this.m.trim);
-      cap.position.set(0.21, -d.w * 0.03, 0);
+      // A small dark clamp over the root.
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.2), this.m.frame);
+      cap.position.set(0.3, -d.w * 0.38, 0);
       coded.add(cap);
+      // A short gold slash inset from the leading edge, a third of the way down, as on the concept.
+      if (i === 0) {
+        const [ax, ay] = lead[1], [bx, by] = lead[2];
+        const inset = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.18), this.m.trim);
+        inset.position.set(ax + (bx - ax) * 0.33, ay + (by - ay) * 0.33 - 0.28, 0);
+        inset.rotation.z = Math.atan2(by - ay, bx - ax);
+        coded.add(inset);
+      }
       // One mesh per material.
       mergeStatic(coded);
       // The thin trim and panel lines add nothing to the shadow but a draw call each.
@@ -1003,7 +1004,8 @@ export class Mech {
     this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
-    (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
+    // The wings read a little softer and greyer than the body's navy, as on the concept.
+    (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary).lerp(new THREE.Color('#6a7494'), 0.22);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
     const g = this.m.glow as THREE.MeshStandardMaterial;
     // A dark base under a moderate glow keeps the hue saturated instead of washing to white.
@@ -1043,12 +1045,12 @@ export class Mech {
       // Folded, the blades hang flat behind the back with their tips leaning back, so they show
       // broad from behind and as a thin diagonal from the side.
       w.sweep.rotation.y = lerp(0, -0.16, open);
-      w.sweep.rotation.x = lerp(-0.22, 0, open);
+      w.sweep.rotation.x = lerp(-0.33, 0, open);
       const flex = -0.16 * open + s.pitchRate * 0.03 + w.side * s.rollRate * 0.05;
       w.pivot.rotation.y += (flex - w.pivot.rotation.y) * k(5);
       w.blades.forEach((b, i) => {
         b.pivot.rotation.z = -(lerp(b.folded, b.open, sp) + Math.sin(this.t * 1.6 + i * 0.7) * 0.012 * open);
-        b.twist.rotation.x = lerp(0.25, 0, open);
+        b.twist.rotation.x = lerp(0.75, 0, open);
       });
     }
 
