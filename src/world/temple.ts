@@ -80,7 +80,7 @@ const lattice = latticeTexture();
 const M = {
   marble: new THREE.MeshStandardMaterial({ color: '#ddd4c2', roughness: 0.6 }),
   wall: blockStone('#b8ab95', [2.6, 1.15]),
-  paving: blockStone('#c8b89a', [3.2, 3.2]),
+  paving: blockStone('#ab9c84', [3.2, 3.2]),
   red: new THREE.MeshStandardMaterial({ color: '#a02c20', roughness: 0.55 }),
   redDark: new THREE.MeshStandardMaterial({ color: '#5e1f18', roughness: 0.7 }),
   glaze: new THREE.MeshStandardMaterial({ color: '#3e7a5a', roughness: 0.4 }),

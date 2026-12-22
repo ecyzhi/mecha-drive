@@ -170,7 +170,8 @@ vec4 kRock(vec2 sp) {
   rock *= 1.0 - 0.16 * max(joint, vcrack) * (1.0 - cover);
   col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
-  kHeight = mix(rockH, leaf, cover);
+  // Grass bumps gently: its fine speckle aliased into blocky pixel noise in the lighting.
+  kHeight = mix(rockH, leaf * 0.35, cover);
 }`,
       )
       .replace(
