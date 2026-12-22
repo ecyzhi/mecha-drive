@@ -251,14 +251,12 @@ export class Mech {
    * move with the body.
    */
   private addConceptDetails(m: MechModel) {
-    // Each set is one mesh (one draw call), placed in its bone's frame.
     const at = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx: number, ry: number, rz: number) =>
       g.clone().applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
+    // Parts are given in body coordinates and moved into their bone's frame (the sculpt sits at −abs).
     const addMat = (bone: THREE.Bone, mat: THREE.Material, parts: THREE.BufferGeometry[]) => {
-      const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
-      mesh.position.copy(bone.userData.abs as THREE.Vector3).negate();
-      mesh.castShadow = true;
-      bone.add(mesh);
+      const a = bone.userData.abs as THREE.Vector3;
+      for (const g of parts) this.detail(bone, mat, g.translate(-a.x, -a.y, -a.z));
     };
     const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => addMat(bone, this.m.pearl, parts);
     // Two thin gold horns rise from the brow between the sculpt's white ones, as on the concept.
@@ -293,6 +291,48 @@ export class Mech {
       addMat(m.bones.elbow[i], this.m.pearl, [at(band, s * 1.865, W.y, W.z, 0, 0, 0)]);
       addMat(m.bones.elbow[i], this.m.trim, [at(inner(s), s * 1.865, W.y, W.z, 0, 0, 0)]);
     });
+    this.skinDetails();
+  }
+
+  private details: { bone: THREE.Bone; mat: THREE.Material; geo: THREE.BufferGeometry }[] = [];
+
+  /** Queue a coded part riding one of the sculpt's bones, in that bone's own frame. */
+  private detail(bone: THREE.Bone, mat: THREE.Material, geo: THREE.BufferGeometry) {
+    this.details.push({ bone, mat, geo });
+  }
+
+  /**
+   * Draws the coded parts on the sculpt (helmet shell, horns, ear discs, wrist bands) as one
+   * skinned mesh per material on the sculpt's own bones, rigidly bound, instead of one mesh per
+   * bone and material: four draw calls (and their shadow draws) instead of ten.
+   */
+  private skinDetails() {
+    const bones = [...new Set(this.details.map((d) => d.bone))];
+    const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    for (const d of this.details) {
+      const g = d.geo.index ? d.geo.toNonIndexed() : d.geo;
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      const n = g.attributes.position.count;
+      const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      const b = bones.indexOf(d.bone);
+      for (let i = 0; i < n; i++) { si[i * 4] = b; sw[i * 4] = 1; }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      byMat.set(d.mat, [...(byMat.get(d.mat) ?? []), g]);
+    }
+    // Identity inverses: each part is already in its bone's frame (see skinWings).
+    const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+    for (const [orig, geos] of byMat) {
+      const mat = orig.clone();
+      this.skinMats.push([orig, mat]);
+      const mesh = new THREE.SkinnedMesh(mergeGeometries(geos), mat);
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      this.root.add(mesh);
+      mesh.bind(skeleton, new THREE.Matrix4());
+    }
+    this.details = [];
   }
 
 
@@ -318,12 +358,7 @@ export class Mech {
       g.computeVertexNormals();
       return g;
     };
-    const mesh = (g: THREE.BufferGeometry, mat: THREE.Material) => {
-      const o = new THREE.Mesh(g, mat);
-      o.castShadow = true;
-      bone.add(o);
-      return o;
-    };
+    const mesh = (g: THREE.BufferGeometry, mat: THREE.Material) => this.detail(bone, mat, g);
     mesh(shell(H.sx, H.top, H.low, H.back, H.front, H.y0, H.z0), this.m.pearl);
     mesh(shell(H.sx * 0.78, H.top * 0.5, H.low * 1.12, H.back * 0.78, H.front * 0.3, H.y0 - 0.1, H.z0 + 0.22), this.m.secondary);
     const disc = new THREE.CylinderGeometry(0.11, 0.12, 0.08, 24).rotateZ(Math.PI / 2);
