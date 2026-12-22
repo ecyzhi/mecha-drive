@@ -32,7 +32,7 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'secondary' | 'wing' | 'trim' | 'frame' | 'metal' | 'glow' | 'flame' | 'field';
+type MatKey = 'primary' | 'pearl' | 'secondary' | 'wing' | 'trim' | 'frame' | 'metal' | 'glow' | 'flame' | 'field';
 type P2 = [number, number];
 
 interface PlateShape {
@@ -128,6 +128,8 @@ export class Mech {
   private readonly legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; side: number }[] = [];
   private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
   private readonly head = new THREE.Group();
+  /** The rods on the back of the crown; they fold away in flight, when the head tips back into the backpack. */
+  private readonly rods = new THREE.Group();
   /** The ringed back core, kept over the sculpt's backpack once it loads. */
   private core?: THREE.Group;
   /** The coded body, shown until the sculpted model has loaded (and if it fails to). */
@@ -149,6 +151,8 @@ export class Mech {
     this.m = {
       // Glossy pearl white with a soft clearcoat; kept low so backlit sun glints don't bloom.
       primary: new THREE.MeshPhysicalMaterial({ color: '#c8ccd1', roughness: 0.3, metalness: 0.05, clearcoat: 0.1, clearcoatRoughness: 0.4 }),
+      // Coded parts on the sculpted body: the paint's white lifted to match the sculpt's texture.
+      pearl: new THREE.MeshPhysicalMaterial({ color: '#e6eaf0', roughness: 0.3, metalness: 0.05, clearcoat: 0.1, clearcoatRoughness: 0.4 }),
       secondary: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
       // The wing blades share the navy but stay clean, without panel seams.
       wing: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
@@ -175,7 +179,7 @@ export class Mech {
     this.root.add(this.light);
     const base = import.meta.env.BASE_URL;
     this.ready = Promise.all([
-      loadMechModel(`${base}mech/mech.glb`, 10, LIFT)
+      loadMechModel(`${base}mech/mech.glb`, 10, LIFT, { dropHead: true })
         .then((m) => prepare(m.mesh).then(() => this.useModel(m)))
         .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e)),
     ]).then(() => undefined);
@@ -222,13 +226,14 @@ export class Mech {
       const arms: THREE.Mesh[] = [];
       for (const s of [-1, 1]) {
         const a = new THREE.Vector3(s * 0.62, 1.95, 0.8), b = new THREE.Vector3(s * 1.36, 2.1, 1.35);
-        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, a.distanceTo(b), 12), this.m.frame);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, a.distanceTo(b), 10), this.m.frame);
         arm.position.copy(a).add(b).multiplyScalar(0.5);
         arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
-        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.42, 14), this.m.frame);
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 12), this.m.frame);
         pin.position.set(s * 1.32, Y(8.45), 1.35);
         for (const o of [arm, pin]) {
-          o.castShadow = o.receiveShadow = true;
+          // Cast only, like the core they bake in with, so they share its draw calls.
+          o.castShadow = true;
           this.body.add(o);
           arms.push(o);
         }
@@ -236,6 +241,42 @@ export class Mech {
       for (const o of [this.core, chev, ...nozzles, ...arms]) still.attach(o);
       mergeStatic(still);
     }
+    // The sculpt's helmet is blocky and was left out at load: the coded helmet rides the head
+    // bone in its place, baked into one mesh per material.
+    const hb = m.bones.head;
+    const helm = new THREE.Group();
+    // A third larger than the coded body's, as on the concept, with its crown kept where it was.
+    helm.position.copy(this.head.position).sub(hb.userData.abs as THREE.Vector3);
+    helm.position.y -= 0.2;
+    helm.position.z += 0.1;
+    helm.scale.set(1.15, 0.95, 1.15);
+    for (const c of [...this.head.children]) helm.add(c);
+    // The sculpt keeps its own face, crest and blades, which read better than the coded ones.
+    const faceParts: THREE.Object3D[] = [];
+    helm.traverse((o) => { if (o.userData.face) faceParts.push(o); });
+    for (const o of faceParts) o.removeFromParent();
+    // The gold V rises from the sculpt's brow, which sits lower and further forward than the coded one.
+    helm.traverse((o) => {
+      if (!o.userData.antenna) return;
+      o.position.set(0.03, 0.62, -0.78);
+      o.scale.setScalar(1.05);
+      // Up and out at about 52 degrees from level, as on the concept.
+      o.children[0].rotation.z = -0.66;
+    });
+    // A slimmer dome drawn back toward a point behind, its front meeting the brow.
+    const dome = helm.getObjectByName('dome')!;
+    dome.scale.set(0.87, 0.85, 1.15);
+    dome.position.z += 0.02;
+    // The rods stand on the slimmer dome's crown, baked apart from the rest because they fold.
+    this.rods.position.set(0, 0.86, 0.36);
+    mergeStatic(this.rods);
+    // In white to match the sculpt.
+    helm.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && mesh.material === this.m.primary) mesh.material = this.m.pearl;
+    });
+    hb.add(helm);
+    mergeStatic(helm, (o) => o.parent === this.rods);
     this.addConceptDetails(m);
     if (this.paint) this.setPaint(this.paint);
   }
@@ -255,11 +296,7 @@ export class Mech {
       mesh.castShadow = true;
       bone.add(mesh);
     };
-    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => addMat(bone, this.m.primary, parts);
-    // Two thin gold horns rise from the brow between the sculpt's white ones, as on the concept.
-    // From the front of the helmet they clear the backpack when the head tilts back in flight.
-    const horn = new THREE.ConeGeometry(0.045, 0.9, 6).translate(0, 0.45, 0);
-    addMat(m.bones.head, this.m.trim, [-1, 1].map((s) => at(horn, s * 0.07, 3.15, -0.9, 0.35, 0, -s * 0.2)));
+    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => addMat(bone, this.m.pearl, parts);
     // Each spike carries on outward from the pauldron, about 25 degrees above level, its base
     // buried in the armour.
     const spike = new THREE.ConeGeometry(0.17, 1.3, 4).translate(0, 0.65, 0);
@@ -672,56 +709,69 @@ export class Mech {
     H.scale.set(1, 1, 1);
     B.add(H);
     H.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.36, 16), this.m.frame), 0, 0.08, 0.04));
-    // Helmet: narrow, low and long front to back, with a keel over the crown and the back
-    // drawn out to a point.
+    // Helmet: a round dome, widest at its rim over the neck, with a keel over the crown and the
+    // back flared out over the nape.
     const helmet: Section[] = [
-      { y: 0.2, w: 0.48, d: 0.6, n: 2.3, z: 0.02, front: 0.8 },
-      { y: 0.45, w: 0.7, d: 0.88, n: 2.4, z: 0.06, front: 0.85 },
-      { y: 0.74, w: 0.84, d: 1.04, n: 2.5, z: 0.1, back: 1.2 },
-      { y: 0.96, w: 0.76, d: 0.96, n: 2.4, z: 0.14, ridge: 0.3, ridgeBack: 0.2 },
-      { y: 1.1, w: 0.44, d: 0.66, n: 2.2, z: 0.18, ridge: 0.4 },
+      { y: 0.37, w: 0.9, d: 0.92, n: 2.4, z: 0.08, front: 0.85, back: 1.3 },
+      { y: 0.6, w: 0.94, d: 0.98, n: 2.5, z: 0.1, back: 1.15 },
+      { y: 0.85, w: 0.86, d: 0.92, n: 2.5, z: 0.12, ridge: 0.2, ridgeBack: 0.15 },
+      { y: 1.02, w: 0.66, d: 0.82, n: 2.3, z: 0.15, ridge: 0.3 },
+      { y: 1.12, w: 0.36, d: 0.5, n: 2.2, z: 0.18, ridge: 0.4 },
       { y: 1.16, w: 0.06, d: 0.12, n: 2, z: 0.2 },
     ];
-    H.add(this.loft(helmet, 'primary', { capTop: false, radial: 40 }));
-    // Rear point of the helmet.
-    H.add(this.at(this.plate([[0, 0.22], [0.75, 0.16], [0, -0.2]], 0.26, 'primary', 0.04, { pillow: 0.35 }), 0, 0.78, 0.58, 0, -Math.PI / 2, 0));
-    // Dark face set into the helmet front.
+    const dome = this.loft(helmet, 'primary', { capTop: false, radial: 40 });
+    dome.name = 'dome';
+    // Tipped forward so its rim rises to a brow over the face and drops to the nape behind.
+    dome.rotation.x = 0.22;
+    dome.position.set(0, -0.05, -0.18);
+    H.add(dome);
+    // Dark face set into the helmet front. Face parts are tagged: the sculpted body keeps its own face.
+    const face = (o: THREE.Object3D) => ((o.userData.face = true), o);
     H.add(
-      this.loft(
+      face(this.loft(
         [
           { y: 0.2, w: 0.26, d: 0.3, n: 2.27, z: -0.3 },
           { y: 0.44, w: 0.34, d: 0.34, n: 2.45, z: -0.37 },
           { y: 0.62, w: 0.38, d: 0.3, n: 2.45, z: -0.39 },
         ],
         'frame',
-      ),
+      )),
     );
     for (const s of [-1, 1]) {
       const M = this.mirror(H, s);
       // Cyan eye, slanted up and out.
-      M.add(this.at(this.plate([[0, -0.02], [0.32, 0.08], [0.34, 0.24], [0.02, 0.15]], 0.05, 'glow', 0), 0.03, 0.52, -0.5, 0, -0.35, 0));
+      M.add(face(this.at(this.plate([[0, -0.02], [0.32, 0.08], [0.34, 0.24], [0.02, 0.15]], 0.05, 'glow', 0), 0.03, 0.52, -0.5, 0, -0.35, 0)));
       // Brow plate over the eye.
-      M.add(this.at(this.plate([[0, 0.02], [0.34, 0.12], [0.36, 0.2], [0, 0.12]], 0.08, 'primary', 0.02), 0.0, 0.7, -0.45, 0.25, -0.35, 0));
+      M.add(face(this.at(this.plate([[0, 0.02], [0.34, 0.12], [0.36, 0.2], [0, 0.12]], 0.08, 'primary', 0.02), 0.0, 0.7, -0.45, 0.25, -0.35, 0)));
       // Cheek guard sweeping down to a pointed chin.
-      M.add(this.at(this.plate([[0, 0], [0.3, 0.3], [0.3, 0.52], [0.18, 0.5], [0, 0.18]], 0.12, 'primary', 0.02), 0.0, 0.08, -0.42, 0.1, -0.45, 0));
-      // Round ear disc on the side of the helmet: a dark ring with a gold centre.
-      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.08, 24), this.m.frame), 0.38, 0.5, 0.02, 0, 0, Math.PI / 2));
-      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 20), this.m.metal), 0.42, 0.5, 0.02, 0, 0, Math.PI / 2));
+      M.add(face(this.at(this.plate([[0, 0], [0.3, 0.3], [0.3, 0.52], [0.18, 0.5], [0, 0.18]], 0.12, 'primary', 0.02), 0.0, 0.08, -0.42, 0.1, -0.45, 0)));
+      // Small round ear disc on the side of the helmet: a gold ring with a dark centre.
+      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.13, 0.08, 24), this.m.trim), 0.47, 0.42, -0.12, 0, 0, Math.PI / 2));
+      M.add(this.at(new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), this.m.metal), 0.5, 0.42, -0.12, 0, 0, -Math.PI / 2));
       // Long gold antenna in a V from the forehead.
       const ant = this.plate([[-0.05, 0], [0.05, 0], [0.02, 0.98], [0.0, 1.02]], 0.045, 'trim', 0.01);
       const ah = new THREE.Group();
-      ah.add(this.at(ant, 0, 0, 0, 0.5, 0, -0.72));
+      ah.add(this.at(ant, 0, 0, 0, 0.45, 0, -0.45));
+      ah.userData.antenna = true;
       M.add(this.at(ah, 0.03, 0.78, -0.56));
       // Long white blade from the crown, swept back and out.
-      M.add(this.at(this.plate([[-0.055, 0], [0.055, 0], [0.015, 1.45], [0, 1.5]], 0.04, 'primary', 0.01), 0.14, 0.98, 0.1, 1.2, 0, -0.42));
+      M.add(face(this.at(this.plate([[-0.055, 0], [0.055, 0], [0.015, 1.45], [0, 1.5]], 0.04, 'primary', 0.01), 0.14, 0.98, 0.1, 1.25, 0, -0.15)));
     }
     // White mouth plate under the eyes, with a dark slit.
-    H.add(this.at(this.plate([[-0.2, 0.3], [0.2, 0.3], [0.14, 0.02], [0, -0.06], [-0.14, 0.02]], 0.1, 'primary', 0.02, { pillow: 0.4 }), 0, 0.14, -0.5, -0.12));
-    H.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.03), this.m.frame), 0, 0.3, -0.59, -0.12));
+    H.add(face(this.at(this.plate([[-0.2, 0.3], [0.2, 0.3], [0.14, 0.02], [0, -0.06], [-0.14, 0.02]], 0.1, 'primary', 0.02, { pillow: 0.4 }), 0, 0.14, -0.5, -0.12)));
+    H.add(face(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.03), this.m.frame), 0, 0.3, -0.59, -0.12)));
+    // Three thin grey rods from the back of the crown, one upright and two splayed.
+    this.rods.position.set(0, 0.98, 0.55);
+    H.add(this.rods);
+    for (const a of [-0.6, 0, 0.6]) {
+      const len = a ? 0.75 : 0.85;
+      const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.03, len, 6).translate(0, len / 2, 0), this.m.metal);
+      this.rods.add(this.at(rod, Math.sin(a) * 0.12, 0, 0, -0.1, 0, -a));
+    }
     // Gold forehead crest.
-    H.add(this.at(this.plate([[-0.14, 0], [0.14, 0], [0, 0.32]], 0.08, 'trim', 0.015), 0, 0.72, -0.58, -0.3));
+    H.add(face(this.at(this.plate([[-0.14, 0], [0.14, 0], [0, 0.32]], 0.08, 'trim', 0.015), 0, 0.72, -0.58, -0.3)));
     // Visor: the helmet's brow drawn forward over the face.
-    H.add(this.at(this.plate([[-0.36, 0], [0.36, 0], [0.2, 0.22], [-0.2, 0.22]], 0.34, 'primary', 0.03, { pillow: 0.3 }), 0, 0.72, -0.4, -0.25));
+    H.add(face(this.at(this.plate([[-0.36, 0], [0.36, 0], [0.2, 0.22], [-0.2, 0.22]], 0.34, 'primary', 0.03, { pillow: 0.3 }), 0, 0.72, -0.4, -0.25)));
   }
 
   /** The back: a ringed cyan core on the navy back, a gold chevron below, and two thrusters. */
@@ -1019,6 +1069,7 @@ export class Mech {
     this.paint = p;
     this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
+    (this.m.pearl as THREE.MeshPhysicalMaterial).color.set(p.primary).multiplyScalar(1.15);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     // Navy and near-black wings read a little softer and greyer than the chest, as on the concept.
     // Warm paints keep their colour: the grey turned red and orange wings pink.
@@ -1078,6 +1129,10 @@ export class Mech {
     // Counter-pitch the head in flight so the eyes look ahead instead of at the ground.
     this.head.rotation.x = THREE.MathUtils.clamp(-this.body.rotation.x / 1.35, 0, 1.2) * 1.1 + 0.05;
     this.head.rotation.y += ((s.landed ? 0.12 : 0) - this.head.rotation.y) * k(3);
+    // The crown's rods shrink into it as the head tips back, or they would pierce the backpack.
+    const rods = 1 - THREE.MathUtils.clamp(this.head.rotation.x / 0.8, 0, 1);
+    this.rods.scale.setScalar(Math.max(rods, 0.01));
+    this.rods.visible = rods > 0.05;
     const bob = s.landed ? 0 : Math.sin(this.t * 1.7) * 0.08;
     this.body.position.y += ((s.landed ? LIFT : 0) + bob - this.body.position.y) * k(3);
     for (const leg of this.legs) {
