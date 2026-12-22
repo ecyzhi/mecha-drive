@@ -251,7 +251,7 @@ export function createPillar(spec: PillarSpec): Pillar {
     const slab = (c: number) => {
       const cc = ((c % cols) + cols) % cols;
       // Mostly whole columns, nudged a little course by course.
-      return (bandHash(cc, seed + 7) - 0.5) * 0.26 + (bandHash(cc * 31 + course, seed + 13) - 0.5) * 0.08;
+      return (bandHash(cc, seed + 7) - 0.5) * 0.26 + (bandHash(cc * 31 + course, seed + 13) - 0.5) * 0.035;
     };
     const here = slab(ci);
     const next = slab(ci + 1);
@@ -279,8 +279,8 @@ export function createPillar(spec: PillarSpec): Pillar {
     // Each pillar has its own phase, so ledges on neighbours do not line up at the same heights.
     const f = (y + (seed % 97) * 7.3) / bh;
     const k = Math.floor(f);
-    const a = (bandHash(k, seed) - 0.5) * 0.1;
-    const b = (bandHash(k - 1, seed) - 0.5) * 0.1;
+    const a = (bandHash(k, seed) - 0.5) * 0.06;
+    const b = (bandHash(k - 1, seed) - 0.5) * 0.06;
     return 1 + b + (a - b) * smoothstep(0, 0.1, f - k);
   };
   // Necks and bulges along the height, and a wide, buttressed foot in the clouds.
@@ -293,7 +293,10 @@ export function createPillar(spec: PillarSpec): Pillar {
   const radiusAtY = (a: number, y: number) => {
     const col = column(a, y);
     const ell = 1 + (stretch - 1) * Math.cos(2 * (a - stretchDir));
-    let r = radius * outline(a, y) * ell * girth(y) * band(y) * (1 + col.off) * (1 - 0.2 * fissure(a, y)) * (1 - 0.06 * col.joint);
+    // Ledges break off column by column instead of ringing the whole pillar like a layer cake.
+    const ci = Math.floor((a / (Math.PI * 2)) * cols + colPhase * cols);
+    const ledge = 1 + (band(y) - 1) * (bandHash(((ci % cols) + cols) % cols, seed + 29) > 0.45 ? 1 : 0.15);
+    let r = radius * outline(a, y) * ell * girth(y) * ledge * (1 + col.off) * (1 - 0.2 * fissure(a, y)) * (1 - 0.06 * col.joint);
     // Rounded shoulder into the summit.
     const d = (y - (top - round)) / round;
     if (d > 0) r -= round * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
