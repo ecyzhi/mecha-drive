@@ -144,8 +144,8 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
     const d = 17500 + farRand() * 3500;
     back.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, radius: 3600 + farRand() * 1600, height: 4200 + farRand() * 2600, seed: Math.floor(farRand() * 1e6) });
   }
-  const res = Math.round(128 * detail);
-  const geos = [...specs.map((s) => buildMassif(s, res)), ...back.map((s) => buildMassif(s, Math.round(84 * detail)))];
+  const res = Math.round(108 * detail);
+  const geos = [...specs.map((s) => buildMassif(s, res)), ...back.map((s) => buildMassif(s, Math.round(56 * detail)))];
   // One geometry: index offsets shift per massif.
   const merged = new THREE.BufferGeometry();
   const P: number[] = [];

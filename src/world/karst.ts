@@ -76,6 +76,13 @@ export function getPillarMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRockBlend = pillarRockBlend;
+    // Sandstone detail (public/textures/rock.jpg): generated in ComfyUI from the cliff references
+    // (tools/comfy/rock_texture.json) and made tileable with tools/tile-texture.cjs.
+    const tex = new THREE.TextureLoader().load('./textures/rock.jpg');
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    sh.uniforms.uRockTex = { value: tex };
     sh.uniforms.uRockLit = { value: new THREE.Color('#e2d3b8') };
     sh.uniforms.uRockDark = { value: new THREE.Color('#7f776a') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
@@ -102,6 +109,7 @@ uniform vec3 uGreenDark;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 uniform float uRockBlend;
+uniform sampler2D uRockTex;
 float kHeight;
 ${KARST_NOISE_GLSL}
 // Rock pattern for one projection: streaks, strata, grain and water stains.
@@ -154,6 +162,10 @@ vec2 kBlocks(vec2 sp) {
   // Strata only faintly: the references read as vertical columns, not a layer cake.
   rock *= 0.95 + 0.07 * strata;
   rock *= 0.88 + 0.22 * grain;
+  // The texture carries the real stone detail: joints, chips, streaks. 48 m a tile.
+  vec3 tx = (n.y > 0.6 || uRockBlend < 0.5) ? texture2D(uRockTex, sp / 48.0).rgb : mix(texture2D(uRockTex, vec2(vKPos.x, vKPos.y) / 48.0).rgb, texture2D(uRockTex, vec2(vKPos.z, vKPos.y) / 48.0).rgb, bwR);
+  float txL = dot(tx, vec3(0.3, 0.55, 0.15));
+  rock *= mix(vec3(1.0), tx / vec3(0.78, 0.68, 0.5), 0.85);
   // Dark water stains running down from the rim.
   float stain = smoothstep(0.5, 0.78, rk.w);
   rock = mix(rock, rock * vec3(0.48, 0.5, 0.5), stain * 0.7);
@@ -195,7 +207,7 @@ vec2 kBlocks(vec2 sp) {
   float bcrack = bk.x * bfade * (1.0 - cover);
   rock *= 1.0 + bk.y * 0.26 * (1.0 - cover);
   rock *= 1.0 - 0.5 * bcrack;
-  float rockH = strata * 0.35 + grain * 0.35 + block * 0.5 - joint * 0.3 - vcrack * 0.25 - stain * 0.2;
+  float rockH = (txL - 0.65) * 2.5 + strata * 0.2 + grain * 0.15 + block * 0.5 - joint * 0.3 - vcrack * 0.25 - stain * 0.2;
   col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Grass bumps gently: its fine speckle aliased into blocky pixel noise in the lighting.
