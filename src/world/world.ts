@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mulberry32 } from '../core/noise';
+import { fbm2, mulberry32 } from '../core/noise';
 import { buildIsland, scatterOnIsland, type Island, type IslandSpec } from './island';
 import { createWaterfall } from './waterfall';
 import { createCrystals, createHaloArch, createRuins } from './landmarks';
@@ -265,8 +265,10 @@ export function createWorld(seed = 1337): World {
     const dz = z - TEMPLE.z;
     return Math.abs(dx) < 88 * templeScale && dz > (-temple.depth - 8) * templeScale;
   };
+  // Summits: woods in clumps with sunny meadow clearings between them, not an even carpet.
+  const woods = (pt: THREE.Vector3) => fbm2(pt.x * 0.011, pt.z * 0.011, 3, 4242) > 0.45;
   for (const p of pillars) {
-    addSpots(scatterOnPillar(p, 8, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
+    addSpots(scatterOnPillar(p, 6.5, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined).filter(woods));
     addSpots(cliffSpots(p, p.spec.seed * 17 + 3).filter((_, i) => i % 3 === 0), 0.75);
   }
   for (const isl of islands) {

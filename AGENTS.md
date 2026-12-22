@@ -142,7 +142,7 @@ tools/mech-asset.cjs  Converts the raw Pixal3D GLB into public/mech/mech.glb (JP
 - **Weather map:** where clouds form (sea height, coverage) is baked once into a 1024² texture covering 49 km (`weatherFrag`). Working it out from noise at every step cost 8 to 18 ms a frame. Change cloud placement there, not in `density`.
 - Rays over the cloud sea stride by their height above it (`above`), so clear air is cheap.
 - **Two layers:**
-  - Cloud sea: from y = −140 up to a top that rolls between about 110 and 340 m.
+  - Cloud sea: from y = −140 up to a top that rolls between about 90 and 770 m, with billowing towers a few hundred metres across heaped between the pillars.
   - Cumulus: 1100 to 2200 m, sparse.
 - **Lighting:**
   - 5-step light march toward the sun.

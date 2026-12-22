@@ -104,7 +104,7 @@ const WEATHER_SIZE = 49000;
 /**
  * Where clouds form never changes, so it is drawn once into a texture instead of being worked
  * out from noise at every step of every ray (and every step toward the sun).
- * R = height of the cloud sea's top / 560 m, G = its coverage, B = coverage of the cumulus.
+ * R = height of the cloud sea's top / 760 m, G = its coverage, B = coverage of the cumulus.
  */
 const weatherFrag = /* glsl */ `
 precision highp float;
@@ -124,11 +124,13 @@ float weather(vec2 p) {
 void main() {
   vec2 p = (vUv - 0.5) * ${WEATHER_SIZE.toFixed(1)};
   float w = weather(p / 4200.0);
-  // The sea's top rolls between ~90 m and ~560 m: low valleys and heaped billows.
+  // The sea's top rolls between ~90 m and ~770 m: low valleys, heaped billows and towers.
   float w2 = vnoise(p / 1300.0 + 17.0);
   float top = 90.0 + 300.0 * smoothstep(0.4, 0.95, w) + 170.0 * smoothstep(0.55, 0.9, w2) * smoothstep(0.3, 0.6, w);
+  // Billowing towers a few hundred metres across, heaped up between the pillars.
+  top += 210.0 * smoothstep(0.68, 0.95, vnoise(p / 420.0 + 5.0)) * smoothstep(0.25, 0.55, w);
   float cumulus = smoothstep(0.64, 0.92, weather(p / 3000.0 + 31.0)) * 0.85;
-  gl_FragColor = vec4(top / 560.0, 0.6 + 0.3 * w, cumulus, 1.0);
+  gl_FragColor = vec4(top / 760.0, 0.6 + 0.3 * w, cumulus, 1.0);
 }`;
 
 const cloudFrag = /* glsl */ `
@@ -157,7 +159,7 @@ varying vec2 vUv;
 // Two layers: a cloud sea whose rolling top rises into mounds, and sparse towering
 // cumulus high above the islands.
 const float SEA_BOT = -140.0;
-const float SEA_TOP = 560.0;
+const float SEA_TOP = 760.0;
 const float CU_BOT = 950.0;
 const float CU_TOP = 2200.0;
 const float MAX_DIST = 15000.0;
@@ -172,7 +174,7 @@ float density(vec3 p, bool cheap, out float above) {
   above = 0.0;
   vec4 weather = texture(uWeather, p.xz / ${WEATHER_SIZE.toFixed(1)} + 0.5);
   if (p.y < (SEA_TOP + CU_BOT) * 0.5) {
-    float top = weather.r * 560.0;
+    float top = weather.r * 760.0;
     h = (p.y - SEA_BOT) / (top - SEA_BOT);
     if (h >= 1.0) { above = p.y - top; return 0.0; }
     h = max(h, 0.0);
