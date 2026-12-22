@@ -234,7 +234,9 @@ vec2 kBlocks(vec2 sp) {
   vec3 faceN = normalize(cross(dFdx(-vViewPosition), dFdy(-vViewPosition)));
   if (dot(faceN, normal) < 0.0) faceN = -faceN;
   float wall = 1.0 - smoothstep(0.55, 0.8, normalize(vKNorm).y);
-  normal = normalize(mix(normal, faceN, 0.75 * wall));
+  // Not on the small up-facing steps between courses: lit by the sky they striped the walls blue.
+  float faceUp = abs(dot(faceN, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+  normal = normalize(mix(normal, faceN, 0.75 * wall * (1.0 - smoothstep(0.25, 0.5, faceUp))));
   float fade = 1.0 - smoothstep(300.0, 2500.0, length(vViewPosition));
   if (fade > 0.0) normal = kBump(-vViewPosition, normal, kHeight, 1.6 * fade);
 }`,

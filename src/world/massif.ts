@@ -136,8 +136,16 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
     const d = 12000 + rand() * 2500;
     specs.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, radius: 2400 + rand() * 1400, height: 3000 + rand() * 2200, seed: Math.floor(rand() * 1e6) });
   }
+  // A second, larger range further out, between the near massifs: the blue layers behind.
+  const back: MassifSpec[] = [];
+  const farRand = mulberry32(seed + 1);
+  for (let i = 0; i < 9; i++) {
+    const a = ((i + 0.5) / 9) * Math.PI * 2 + (farRand() - 0.5) * 0.4;
+    const d = 17500 + farRand() * 3500;
+    back.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, radius: 3600 + farRand() * 1600, height: 4200 + farRand() * 2600, seed: Math.floor(farRand() * 1e6) });
+  }
   const res = Math.round(128 * detail);
-  const geos = specs.map((s) => buildMassif(s, res));
+  const geos = [...specs.map((s) => buildMassif(s, res)), ...back.map((s) => buildMassif(s, Math.round(84 * detail)))];
   // One geometry: index offsets shift per massif.
   const merged = new THREE.BufferGeometry();
   const P: number[] = [];
