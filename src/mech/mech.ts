@@ -264,6 +264,9 @@ export class Mech {
     const horn = new THREE.ConeGeometry(0.045, 0.9, 6).translate(0, 0.45, 0);
     addMat(m.bones.head, this.m.trim, [-1, 1].map((s) => at(horn, s * 0.07, 3.15, -0.9, 0.35, 0, -s * 0.2)));
     this.addHelmetShell(m.bones.head);
+    // The concept's head stands clear of the pauldrons on a visible neck: raise the sculpt's a little
+    // (the neck below the rigid head stretches to meet it).
+    m.bones.head.position.y += 0.25;
     // Each spike carries on outward from the pauldron, about 25 degrees above level and a little back, its base
     // buried in the armour: a round horn that clears the wing blades, as on the concept.
     // The buried end is rounded, so no flat base shows above the armour from any side.
@@ -1213,10 +1216,12 @@ export class Mech {
     // The sculpt's head tips back a little less than the coded one in flight, so its helmet and
     // horns stay clear of the backpack.
     b.head.rotation.set((this.head.rotation.x - 0.05) * 0.8, this.head.rotation.y * 0.5, 0);
+    // The sculpt's head (with its helmet and horns) is a little large for the concept's proportions.
+    b.head.scale.set(0.84, 0.9, 0.9);
     for (const leg of this.legs) {
       const i = leg.side < 0 ? 0 : 1;
       const s = leg.side;
-      b.hip[i].rotation.set(leg.hip.rotation.x - (s < 0 ? 0.1 : 0.06), 0, leg.hip.rotation.z - s * 0.15);
+      b.hip[i].rotation.set(leg.hip.rotation.x - (s < 0 ? 0.1 : 0.06), 0, leg.hip.rotation.z - s * 0.11);
       b.knee[i].rotation.set(leg.knee.rotation.x + 0.27, 0, 0);
       b.foot[i].rotation.set(leg.foot.rotation.x - 0.17, s * (leg.foot.rotation.y + 0.4), s * (leg.foot.rotation.z + 0.2));
     }
