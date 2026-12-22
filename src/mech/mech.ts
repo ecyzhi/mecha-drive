@@ -217,7 +217,23 @@ export class Mech {
       const flames = new Set<THREE.Object3D>(this.flames.map((f) => f.mesh));
       const nozzles: THREE.Object3D[] = [];
       this.thrusters.traverse((o) => { if ((o as THREE.Mesh).isMesh && !flames.has(o)) nozzles.push(o); });
-      for (const o of [this.core, chev, ...nozzles]) still.attach(o);
+      // A dark arm from each side of the backpack out to the wing mount, with a pin at the mount,
+      // so the wings don't float off the back in flight. The mounts never move, so these bake in.
+      const arms: THREE.Mesh[] = [];
+      for (const s of [-1, 1]) {
+        const a = new THREE.Vector3(s * 0.62, 1.95, 0.8), b = new THREE.Vector3(s * 1.36, 2.1, 1.35);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.15, a.distanceTo(b), 12), this.m.frame);
+        arm.position.copy(a).add(b).multiplyScalar(0.5);
+        arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.42, 14), this.m.frame);
+        pin.position.set(s * 1.32, Y(8.45), 1.35);
+        for (const o of [arm, pin]) {
+          o.castShadow = o.receiveShadow = true;
+          this.body.add(o);
+          arms.push(o);
+        }
+      }
+      for (const o of [this.core, chev, ...nozzles, ...arms]) still.attach(o);
       mergeStatic(still);
     }
     this.addConceptDetails(m);
@@ -916,8 +932,8 @@ export class Mech {
     const blades: Blade[] = [];
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 5.7, w: 1.3, z: 0.04, folded: 1.37, open: 0.5 },
-      { L: 5.0, w: 0.9, z: -0.04, folded: 1.37, open: 1.05 },
+      { L: 6.1, w: 1.3, z: 0.04, folded: 1.37, open: 0.5 },
+      { L: 5.35, w: 0.9, z: -0.04, folded: 1.37, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -929,9 +945,7 @@ export class Mech {
       const tip = L * 0.94;
       const coded = new THREE.Group();
       fp.add(coded);
-      // Navy blade: broad at the root, its leading edge bending out a little a fifth of the way
-      // along, then tapering hard to a diagonal cut into a gold tip.
-      // A straight wedge, widest at the root and tapering evenly into a short gold cap.
+      // Navy blade: a straight wedge, widest at the root and tapering evenly into a short gold cap.
       // Its top rises past the root into a point.
       const lead: P2[] = [[-0.45, d.w * 0.42], [0.15, d.w * 0.5], [tip, d.w * 0.05]];
       coded.add(
@@ -959,7 +973,9 @@ export class Mech {
         ),
       );
       // Gold on the pointed top and down the leading edge for the upper 45% of the blade, as on the concept.
-      for (let k = 0; k < lead.length - 1; k++) {
+      // Only on the outer blade: the inner one is the darker layer behind it, and its gold showed
+      // between the two in flight.
+      for (let k = 0; k < (i === 0 ? lead.length - 1 : 0); k++) {
         const [ax, ay] = lead[k];
         const f = k === 0 ? 1 : 0.45;
         const bx = ax + (lead[k + 1][0] - ax) * f, by = ay + (lead[k + 1][1] - ay) * f;
@@ -1004,8 +1020,11 @@ export class Mech {
     this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
-    // The wings read a little softer and greyer than the body's navy, as on the concept.
-    (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary).lerp(new THREE.Color('#6a7494'), 0.22);
+    // Navy and near-black wings read a little softer and greyer than the chest, as on the concept.
+    // Warm paints keep their colour: the grey turned red and orange wings pink.
+    const wing = (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
+    const hsl = wing.getHSL({ h: 0, s: 0, l: 0 });
+    if ((hsl.h > 0.5 && hsl.h < 0.75) || hsl.l < 0.15) wing.lerp(new THREE.Color('#6a7494'), 0.22);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
     const g = this.m.glow as THREE.MeshStandardMaterial;
     // A dark base under a moderate glow keeps the hue saturated instead of washing to white.
