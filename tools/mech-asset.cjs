@@ -44,6 +44,8 @@ function imageBytes(j, bin, i) {
   const ZR = 1024;
   const zone = new Uint8Array(ZR * ZR);
   const zoneAt = (x, y, z) => {
+    // The swept horns above the helmet are the concept's gold V antenna.
+    if (y > 0.447) return 6;
     if (y > 0.365) {
       // The eyes, and the forehead gem above them on the centre line.
       const eye = (Math.abs(x) < 0.034 && y < 0.393 && z > 0.05) || (Math.abs(x) < 0.014 && y < 0.418 && z > 0.05);
@@ -62,7 +64,7 @@ function imageBytes(j, bin, i) {
     // pale ring around the coded one, so it is painted dark metal.
     if (Math.abs(x) < 0.1 && y > 0.15 && y < 0.35 && z < -0.085) return 4;
     // The upper back around the backpack is navy in the concept, not white.
-    if (Math.abs(x) < 0.15 && y > 0.17 && y < 0.34 && z < -0.02) return 5;
+    if (Math.abs(x) < 0.1 && y > 0.19 && y < 0.33 && z < -0.045) return 5;
     return 1;
   };
   for (let t = 0; t < idx32.length; t += 3) {
@@ -83,11 +85,15 @@ function imageBytes(j, bin, i) {
         let w2 = 1 - w0 - w1;
         const m = -1.2 / Math.max(1, Math.hypot(ax - bx, ay - by, 1));
         if (w0 < m || w1 < m || w2 < m) continue;
+        // The margin only fills empty texels, so a painted zone can't spill into a neighbouring
+        // piece of the texture (a navy line on a shin, specks on the neck).
+        const inside = w0 >= 0 && w1 >= 0 && w2 >= 0;
         w0 = Math.max(0, w0); w1 = Math.max(0, w1); w2 = Math.max(0, w2);
         const sw = w0 + w1 + w2;
         const P = (k) => (pos[ia * 3 + k] * w0 + pos[ib * 3 + k] * w1 + pos[ic * 3 + k] * w2) / sw;
         const zz = zoneAt(P(0), P(1), P(2));
         const o = py * ZR + px;
+        if (!inside && zone[o] !== 0) continue;
         if (zz > zone[o] || zone[o] === 0) zone[o] = zone[o] === 2 && zz === 1 ? 1 : Math.max(zone[o], zz);
       }
     }
@@ -168,10 +174,16 @@ function imageBytes(j, bin, i) {
               const v = Math.min(1, 0.55 + mx * 0.45);
               px[i] = v * 0.86 * 255; px[i + 1] = v * 0.68 * 255; px[i + 2] = v * 0.32 * 255;
             }
-            if (zn === 4 && (green || cyan || (h > 150 && h < 215 && s > 0.12))) {
+            if (zn === 4 && !(h > 205 && h < 290 && s > 0.3 && mx < 0.6)) {
+              // Everything but the navy: glow, and the yellow and green the bake left round it.
               const v = 0.2 + mx * 0.25;
               px[i] = v * 0.9 * 255; px[i + 1] = v * 0.93 * 255; px[i + 2] = v * 255;
               green = cyan = false;
+            }
+            if (zn === 6 && !cyan && mx > 0.35) {
+              const v = Math.min(1, 0.45 + mx * 0.5);
+              px[i] = v * 0.86 * 255; px[i + 1] = v * 0.66 * 255; px[i + 2] = v * 0.3 * 255;
+              green = false;
             }
             if (zn === 5 && !green && !cyan && s < 0.2 && mx > 0.5) {
               // White plates on the shoulder blades turn navy, keeping their shading.

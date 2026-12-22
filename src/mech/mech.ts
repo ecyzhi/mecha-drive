@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadMechModel, type MechModel } from './mechModel';
+import { mergeStatic } from '../world/merge';
 import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
@@ -149,7 +150,7 @@ export class Mech {
       secondary: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
       // The wing blades share the navy but stay clean, without panel seams.
       wing: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
-      trim: new THREE.MeshStandardMaterial({ color: '#c9a052', metalness: 0.85, roughness: 0.38 }),
+      trim: new THREE.MeshStandardMaterial({ color: '#d4a94e', metalness: 0.85, roughness: 0.3 }),
       frame: new THREE.MeshStandardMaterial({ color: '#2b2e35', metalness: 0.55, roughness: 0.45 }),
       metal: new THREE.MeshStandardMaterial({ color: '#8d939c', metalness: 0.85, roughness: 0.35 }),
       glow: new THREE.MeshStandardMaterial({ color: '#04556a', emissive: '#00c4ec', emissiveIntensity: 0.55, roughness: 0.6 }),
@@ -189,7 +190,8 @@ export class Mech {
     for (const w of this.wings) {
       // Hinge lower and further back, behind the sculpted backpack, so the blades clear it.
       const mount = w.sweep.parent!;
-      mount.position.y = Y(8.35);
+      // Low enough that the roots tuck behind the pauldrons.
+      mount.position.y = Y(8.3);
       mount.position.z = 1.3;
       // In against the backpack's sides, so the hinge housings meet it instead of floating.
       mount.position.x = w.side * 1.08;
@@ -443,7 +445,7 @@ export class Mech {
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = mesh.material !== this.m.flame && mesh.material !== this.m.field;
+      mesh.castShadow = mesh.material !== this.m.flame && mesh.material !== this.m.field && !mesh.userData.noShadow;
     });
   }
 
@@ -813,18 +815,19 @@ export class Mech {
     sweep.add(pivot);
     const blades: Blade[] = [];
     // A navy hinge housing with a gold band over both blade roots, so no cut root shows.
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.42, 20), this.m.secondary);
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.66, 20), this.m.secondary);
     hinge.rotation.x = Math.PI / 2;
     hinge.position.set(0.22, 0, 0);
     pivot.add(hinge);
-    const hband = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.08, 20), this.m.trim);
+    const hband = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.08, 20), this.m.trim);
     hband.rotation.x = Math.PI / 2;
     hband.position.set(0.22, 0, 0);
+    hband.userData.noShadow = true;
     pivot.add(hband);
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 6.0, w: 1.3, z: 0.07, folded: 1.4, open: 0.5 },
-      { L: 5.3, w: 1.0, z: -0.09, folded: 1.43, open: 1.05 },
+      { L: 6.0, w: 1.2, z: 0.07, folded: 1.38, open: 0.5 },
+      { L: 5.3, w: 0.95, z: -0.09, folded: 1.46, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -867,8 +870,8 @@ export class Mech {
       // Gold leading edge, in two runs either side of the bend.
       for (let k = 0; k < 2; k++) {
         const [ax, ay] = lead[k], [bx, by] = lead[k + 1];
-        const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(bx - ax, by - ay) + 0.06, 0.1, 0.3), this.m.trim);
-        edge.position.set((ax + bx) / 2, (ay + by) / 2 + 0.035, 0);
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(bx - ax, by - ay) + 0.06, 0.08, 0.17), this.m.trim);
+        edge.position.set((ax + bx) / 2, (ay + by) / 2 + 0.07, 0);
         edge.rotation.z = Math.atan2(by - ay, bx - ax);
         coded.add(edge);
       }
@@ -885,6 +888,10 @@ export class Mech {
         cross.position.set(tip * fx, d.w * (0.04 - fx * 0.12), 0);
         coded.add(cross);
       }
+      // One mesh per material, so each blade costs 3 draw calls instead of 8.
+      mergeStatic(coded);
+      // The thin trim and panel lines add nothing to the shadow but a draw call each.
+      for (const c of coded.children) if ((c as THREE.Mesh).material !== this.m.wing) c.userData.noShadow = true;
       // Energy sheet trailing below the blade in flight.
       fp.add(this.energyBlade(L * 0.95, 1.8, 0.35));
       if (i === 0) {

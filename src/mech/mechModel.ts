@@ -57,14 +57,23 @@ const segDist = (p: THREE.Vector3, s: Seg, A: THREE.Vector3, B: THREE.Vector3) =
  */
 function shapeFeet(pos: THREE.BufferAttribute) {
   // Each foot's own centre line: the heel's mean x, and the x of the toe tip.
-  const heel = [0, 0], hn = [0, 0], tip = [0, 0], tz = [-1, -1];
+  const heel = [0, 0], hn = [0, 0], tz = [-1, -1];
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     if (y > -0.43 || Math.abs(x) < 0.07) continue;
     const k = x > 0 ? 1 : 0;
     if (z < 0.02 && y < -0.46) { heel[k] += x; hn[k]++; }
-    if (z > tz[k]) { tz[k] = z; tip[k] = x; }
+    if (z > tz[k]) tz[k] = z;
   }
+  // The toe tip is blunt: take the middle of its front face, not its foremost corner.
+  const tip = [0, 0], tn = [0, 0];
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y > -0.43 || Math.abs(x) < 0.07) continue;
+    const k = x > 0 ? 1 : 0;
+    if (z > tz[k] - 0.012) { tip[k] += x; tn[k]++; }
+  }
+  for (const k of [0, 1]) tip[k] = tn[k] ? tip[k] / tn[k] : heel[k];
   for (const k of [0, 1]) heel[k] = hn[k] ? heel[k] / hn[k] : (k ? 0.12 : -0.12);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
@@ -255,9 +264,12 @@ export function livery(material: THREE.MeshStandardMaterial, key: string) {
     float mx = max(c.r, max(c.g, c.b));
     float mn = min(c.r, min(c.g, c.b));
     float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
-    float blue = smoothstep(0.02, 0.08, c.b - max(c.r, c.g)) * smoothstep(0.2, 0.4, sat);
+    // The navy is dark; a bright, slightly cool or warm texel is pearl armour in shade or
+    // catching the bake's tint, so it counts as white too (else dark paints leave white patches).
+    float bright = smoothstep(0.45, 0.65, mx);
+    float blue = smoothstep(0.02, 0.08, c.b - max(c.r, c.g)) * smoothstep(0.2, 0.4, sat) * (1.0 - bright * (1.0 - smoothstep(0.35, 0.5, sat)));
     float gold = smoothstep(0.02, 0.08, c.r - c.b) * smoothstep(0.3, 0.45, sat) * step(c.g, c.r + 0.02);
-    float white = (1.0 - smoothstep(0.1, 0.22, sat)) * smoothstep(0.3, 0.55, mx);
+    float white = (1.0 - smoothstep(mix(0.1, 0.3, bright), mix(0.22, 0.42, bright), sat)) * smoothstep(0.3, 0.55, mx) * (1.0 - blue) * (1.0 - gold);
     vec3 tint = mix(vec3(1.0), uSecondary, blue);
     tint = mix(tint, uTrim, gold);
     tint = mix(tint, uPrimary, white);
