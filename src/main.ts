@@ -10,7 +10,7 @@ import { loadSettings, saveSettings, type Quality } from './core/settings';
 import { SKY_PRESETS, applyPresetToUniforms, atmosphereUniforms, sunDirection, type SkyPresetId } from './world/atmosphere';
 import { createSky } from './world/sky';
 import { createWorld, type Landmark } from './world/world';
-import { rockTextureReady } from './world/karst';
+import { foliageClear, rockTextureReady } from './world/karst';
 import { CloudPass, LightShaftPass, createCloudNoise } from './world/volumetric';
 import { Mech, PAINTS, type Paint } from './mech/mech';
 import { FlightModel, LANDING_RANGE } from './mech/flight';
@@ -656,6 +656,8 @@ function tick() {
   rig.title = state === 'title';
   rig.landed = flight.landed && state !== 'title';
   rig.update(dt, flight.position, flight.quaternion, flight.speed, boosting, input, (x, z) => world.groundAt(x, z));
+  // Keep leaves out of the way between the camera and the mech (its chest when standing).
+  foliageClear.uClearTo.value.copy(flight.position).y += flight.landed ? 5.8 : 0;
 
   // Trails
   mech.root.updateMatrixWorld(true);
