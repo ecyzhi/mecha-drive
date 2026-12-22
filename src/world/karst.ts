@@ -76,8 +76,8 @@ export function getPillarMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRockBlend = pillarRockBlend;
-    sh.uniforms.uRockLit = { value: new THREE.Color('#cfa77a') };
-    sh.uniforms.uRockDark = { value: new THREE.Color('#4d3f33') };
+    sh.uniforms.uRockLit = { value: new THREE.Color('#d8cdb6') };
+    sh.uniforms.uRockDark = { value: new THREE.Color('#5f574c') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
     sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
     sh.uniforms.uGreenLit = { value: new THREE.Color('#a2bd48') };
@@ -129,7 +129,7 @@ vec4 kRock(vec2 sp) {
   float strata = rk.y;
   float grain = rk.z;
   vec3 rock = mix(uRockDark, uRockLit, clamp(0.2 + 0.75 * streak, 0.0, 1.0));
-  rock *= 0.82 + 0.3 * strata;
+  rock *= 0.9 + 0.14 * strata;
   rock *= 0.88 + 0.22 * grain;
   // Dark water stains running down from the rim.
   float stain = smoothstep(0.5, 0.78, rk.w);
@@ -143,10 +143,10 @@ vec4 kRock(vec2 sp) {
   float bw = smoothstep(0.25, 0.75, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
   up = smoothstep(0.5, 0.9, n.y + (kNoise(sp * 0.06) - 0.5) * 0.3);
   float hangN = mix(kFbm(spZ * vec2(0.03, 0.018) + 3.0), kFbm(spX * vec2(0.03, 0.018) + 3.0), bw);
-  float hang = smoothstep(300.0, 0.0, topDist) * smoothstep(0.28, 0.58, hangN);
+  float hang = smoothstep(130.0, 0.0, topDist) * smoothstep(0.36, 0.62, hangN);
   float clumpN = mix(kFbm(spZ * vec2(0.028, 0.02) + 9.0), kFbm(spX * vec2(0.028, 0.02) + 9.0), bw);
-  float clumps = smoothstep(0.55, 0.78, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
-  float cover = clamp(max(up, max(hang, clumps * 0.7)), 0.0, 1.0);
+  float clumps = smoothstep(0.62, 0.84, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
+  float cover = clamp(max(up, max(hang, clumps * 0.45)), 0.0, 1.0);
   // The fine octave fades as it nears pixel size, so grass doesn't dither.
   float fwL = length(fwidth(sp * 3.7));
   float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + mix(kNoise(sp * 3.7), 0.5, smoothstep(0.25, 0.8, fwL)) * 0.5;
@@ -234,8 +234,36 @@ export function createPillar(spec: PillarSpec): Pillar {
     const sa = Math.sin(a);
     const big = fbm2(ca * 1.3 + seed * 3.7 + y * 0.0011, sa * 1.3 - seed + y * 0.0007, 3, seed) - 0.5;
     const mid = noise2(ca * 3.2 + seed + y * 0.002, sa * 3.2 + y * 0.0013, seed + 11) - 0.5;
-    return Math.max(0.45, 1 + 0.75 * big + 0.22 * mid);
+    return Math.max(0.5, 1 + 0.5 * big + 0.12 * mid);
   };
+  // Columnar jointing: the wall is a ring of upright slabs, each standing proud or set back,
+  // with flat faces and sharp, cracked joints between them. Slabs shift every few courses,
+  // so the face reads as stacked blocks rather than one smooth drum.
+  const cols = 7 + (seed % 6);
+  const colPhase = bandHash(seed, 91);
+  const courseH = 22 + (seed % 7) * 5;
+  const column = (a: number, y: number) => {
+    const u = (a / (Math.PI * 2)) * cols + colPhase * cols;
+    const ci = Math.floor(u);
+    const f = u - ci;
+    const course = Math.floor((y + seed * 3.1) / courseH);
+    const slab = (c: number) => {
+      const cc = ((c % cols) + cols) % cols;
+      // Mostly whole columns, nudged a little course by course.
+      return (bandHash(cc, seed + 7) - 0.5) * 0.26 + (bandHash(cc * 31 + course, seed + 13) - 0.5) * 0.08;
+    };
+    const here = slab(ci);
+    const next = slab(ci + 1);
+    // Flat face, then a quick step into the neighbour at the joint.
+    const off = here + (next - here) * smoothstep(0.86, 1.0, f);
+    const joint = 1 - smoothstep(0.0, 0.07, Math.min(f, 1 - f));
+    return { off, joint };
+  };
+  // Each pillar has its own build: some taper to needles, some stay broad blocks, and the
+  // cross-section is stretched so they are not all round.
+  const taper = 0.1 + 0.5 * bandHash(seed, 57) * (spec.flat ? 0 : 1);
+  const stretch = 1 + 0.35 * bandHash(seed, 63) * (spec.flat ? 0.3 : 1);
+  const stretchDir = bandHash(seed, 71) * Math.PI;
   // Vertical fissures between columnar blocks.
   const fissure = (a: number, y: number) => {
     const g = noise2(a * radial * 0.16 + seed, y * 0.0028, seed + 3);
@@ -256,11 +284,13 @@ export function createPillar(spec: PillarSpec): Pillar {
   const girth = (y: number) => {
     const t = (y - BASE_Y) / height;
     const neck = 1 + 0.16 * (noise2(y * 0.0035 + seed * 1.7, seed, seed + 21) - 0.5) * 2;
-    return neck * (1 + 0.45 * Math.pow(1 - t, 3)) * (1.08 - 0.08 * t);
+    return neck * (1 + 0.45 * Math.pow(1 - t, 3)) * (1.08 - 0.08 * t) * (1 + taper * 0.5 - taper * t);
   };
   const round = Math.min(16, radius * 0.12);
   const radiusAtY = (a: number, y: number) => {
-    let r = radius * outline(a, y) * girth(y) * band(y) * (1 - 0.2 * fissure(a, y));
+    const col = column(a, y);
+    const ell = 1 + (stretch - 1) * Math.cos(2 * (a - stretchDir));
+    let r = radius * outline(a, y) * ell * girth(y) * band(y) * (1 + col.off) * (1 - 0.2 * fissure(a, y)) * (1 - 0.06 * col.joint);
     // Rounded shoulder into the summit.
     const d = (y - (top - round)) / round;
     if (d > 0) r -= round * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
@@ -287,7 +317,7 @@ export function createPillar(spec: PillarSpec): Pillar {
       const a = (j / radial) * Math.PI * 2;
       const r = radiusAtY(a, y);
       pos.push(Math.cos(a) * r + leanX * lt, y, Math.sin(a) * r + leanZ * lt);
-      info.push(top - y, 1 - fissure(a, y) * 0.75);
+      info.push(top - y, 1 - Math.max(fissure(a, y) * 0.75, column(a, y).joint * 0.8));
     }
   }
   // Summit plateau: rings from the rim inward.

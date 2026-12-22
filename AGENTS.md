@@ -58,6 +58,7 @@ src/world/
   clouds.ts           Mesh cloud sea, wisps and billboard puffs (Low quality; the mesh sea also sits under the volumetrics)
   karst.ts            Stone-forest pillars (geometry, rock/moss shader, mist at the feet), chunked instanced forests
   mountains.ts        Distant ridge rings (the old granite peak builder is still here but unused)
+  massif.ts           Mountain massifs: forested granite mountains 12 to 14.5 km out, one merged heightfield mesh
   island.ts           Floating islands (grassy top, rocky root), heightAt / rimRadius, scatter helper
   temple.ts           Cloud Temple: terraces with marble balustrades, red-roofed halls, retaining wall
   bridge.ts           Arched stone footbridges with rails and lanterns
@@ -280,7 +281,7 @@ Units are metres. Y is up and the start faces north (−Z).
 - **Temple summit:**
   - A flat-topped pillar at (0, −600), 620 m high, radius 235.
   - The temple faces south. Its front terrace sits on the south rim (`rimRadius(π/2)`); past the rim, the 32 m retaining wall's foot shows as a slab floating over the drop. The group is scaled 1.3. A waterfall pours off the west side.
-- **Stone forest** (`karst.ts`): the bridged summits east of the temple, a ring of massive pillars, up to 30 random clusters of 3 to 9 pillars capped below the tour route, and 110 low-detail pillars at 9.8 to 16.3 km. Pillar feet start at y = −420 and fade into mist under the cloud sea.
+- **Stone forest** (`karst.ts`): pillars are rings of upright slabs (columnar jointing) with their own taper and stretched cross-section, pale buff stone with greenery on tops and ledges; the bridged summits east of the temple, a ring of massive pillars, up to 30 random clusters of 3 to 9 pillars capped below the tour route, and 110 low-detail pillars at 9.8 to 16.3 km. Pillar feet start at y = −420 and fade into mist under the cloud sea.
 - **Bridges** link the temple to the first bridged summit and the summits to each other.
 - **Forests:** trees cover every summit, some cling to cliff faces, and courtyard trees come from `createTemple().trees`. They are one chunked instanced forest (`createForest`).
 - **Landmark islands:**
@@ -289,6 +290,7 @@ Units are metres. Y is up and the start faces north (−Z).
   - Cascade Steps: three islands near (−2800, 750), with waterfalls.
   - Sun Shrine: (2400, 1650).
 - **Random scenery** uses a fixed seed (1337): pillar clusters and 12 scattered islands that avoid the route, the landmarks and each other.
+- **Mountains:** seven massifs (`massif.ts`, seed 777) 12 to 14.5 km out, 3 to 5 km tall; far pillars inside a massif's footprint are skipped.
 - **Background:** distant ridge rings at radius 20 and 26 km.
 
 **Collision**

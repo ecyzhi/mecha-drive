@@ -7,6 +7,7 @@ import { createClouds, type CloudSystem } from './clouds';
 import { createBridge } from './bridge';
 import { createDistantRanges, type Peak } from './mountains';
 import { createTemple } from './temple';
+import { createMassifs } from './massif';
 import { mergeStatic } from './merge';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cliffSpots, createForest, createPillar, getPillarMaterial, pillarRockBlend, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
@@ -147,6 +148,9 @@ export function createWorld(seed = 1337): World {
     if (made) clusters++;
   }
   group.add(createDistantRanges());
+  // Mountain massifs rising from the clouds beyond the boundary, behind the far stone forests.
+  const massifs = createMassifs(777);
+  group.add(massifs.mesh);
   // Far stone forests beyond the flight boundary, fading into the haze.
   {
     const far = mulberry32(4242);
@@ -156,7 +160,13 @@ export function createWorld(seed = 1337): World {
       const a = far() * Math.PI * 2;
       const d = 9800 + far() * 6500;
       const r = 140 + far() * 360;
-      const p = createPillar({ x: Math.cos(a) * d, z: Math.sin(a) * d, top: 500 + far() * 1300, radius: r, seed: 900 + i, lean: (far() - 0.5) * 0.4, detail: 0.5 });
+      const top = 500 + far() * 1300;
+      const lean = (far() - 0.5) * 0.4;
+      const px = Math.cos(a) * d;
+      const pz = Math.sin(a) * d;
+      // None inside a mountain: they would poke out of its slopes.
+      if (massifs.specs.some((m) => Math.hypot(px - m.x, pz - m.z) < m.radius * 0.8)) continue;
+      const p = createPillar({ x: px, z: pz, top, radius: r, seed: 900 + i, lean, detail: 0.5 });
       sectors[Math.floor((a / (Math.PI * 2)) * sectors.length)].push(p.mesh.geometry.translate(p.spec.x, 0, p.spec.z));
     }
     for (const s of sectors) if (s.length) group.add(new THREE.Mesh(mergeGeometries(s), getPillarMaterial()));
