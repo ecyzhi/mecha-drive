@@ -76,8 +76,8 @@ export function getPillarMaterial(): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRockBlend = pillarRockBlend;
-    sh.uniforms.uRockLit = { value: new THREE.Color('#e0c9a2') };
-    sh.uniforms.uRockDark = { value: new THREE.Color('#7d6d58') };
+    sh.uniforms.uRockLit = { value: new THREE.Color('#e2d3b8') };
+    sh.uniforms.uRockDark = { value: new THREE.Color('#7f776a') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
     sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
     sh.uniforms.uGreenLit = { value: new THREE.Color('#a2bd48') };
@@ -229,6 +229,12 @@ vec2 kBlocks(vec2 sp) {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 {
+  // Walls shade by their flat faces, not smoothed normals, so the blocks read as cut planes
+  // with hard edges instead of melted, rounded flutes.
+  vec3 faceN = normalize(cross(dFdx(-vViewPosition), dFdy(-vViewPosition)));
+  if (dot(faceN, normal) < 0.0) faceN = -faceN;
+  float wall = 1.0 - smoothstep(0.55, 0.8, normalize(vKNorm).y);
+  normal = normalize(mix(normal, faceN, 0.75 * wall));
   float fade = 1.0 - smoothstep(300.0, 2500.0, length(vViewPosition));
   if (fade > 0.0) normal = kBump(-vViewPosition, normal, kHeight, 1.6 * fade);
 }`,
