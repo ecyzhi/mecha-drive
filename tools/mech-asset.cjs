@@ -45,7 +45,8 @@ function imageBytes(j, bin, i) {
   const zone = new Uint8Array(ZR * ZR);
   const zoneAt = (x, y, z) => {
     if (y > 0.365) {
-      const eye = Math.abs(x) < 0.034 && y < 0.393 && z > 0.05;
+      // The eyes, and the forehead gem above them on the centre line.
+      const eye = (Math.abs(x) < 0.034 && y < 0.393 && z > 0.05) || (Math.abs(x) < 0.014 && y < 0.418 && z > 0.05);
       return eye ? 1 : 2;
     }
     // Shins: a gold line down the front-outer edge, curving from the knee's outside toward the
