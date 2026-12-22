@@ -296,7 +296,7 @@ export function createWorld(seed = 1337): World {
       group.add(createWaterfall(top, out, width, -40));
     }
   };
-  group.add(createWaterfall(new THREE.Vector3(TEMPLE.x - 70, TEMPLE.h - 14, TEMPLE.z + 10), new THREE.Vector3(-1, 0, 0.2).normalize(), 22, -60));
+  group.add(createWaterfall(new THREE.Vector3(TEMPLE.x - 70, TEMPLE.h - 14, TEMPLE.z + 10), new THREE.Vector3(-1, 0, 0.2).normalize(), 34, -60));
   addFalls(cascadeA, [0.2, 1.3], 60);
   addFalls(cascadeB, [2.0], 34);
   addFalls(cascadeC, [0.9], 24);

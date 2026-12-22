@@ -188,7 +188,8 @@ vec4 kRock(vec2 sp) {
         '#include <fog_fragment>',
         `{
   // The cloud sea swallows the foot of every pillar.
-  float mist = smoothstep(200.0 + 90.0 * kFbm(vKPos.xz * 0.006 + vKPos.y * 0.004), -80.0, vKPos.y);
+  // A tall, ragged blend so the foot fades into the sea without a hard line.
+  float mist = smoothstep(330.0 + 160.0 * kFbm(vKPos.xz * 0.006 + vKPos.y * 0.004), -140.0, vKPos.y);
   vec3 mc = mix(uCloudShade, uCloudLit, 0.35 + 0.4 * smoothstep(-40.0, 360.0, vKPos.y));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, mc, mist * mist * 0.95);
 }
