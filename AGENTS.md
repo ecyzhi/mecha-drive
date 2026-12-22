@@ -297,7 +297,7 @@ Units are metres. Y is up and the start faces north (−Z).
 **Collision**
 - `groundAt` and `Peak.radiusAt` / `summitAt` drive landing and collision. Peaks push the mech out sideways, and island undersides block it.
 - **Bridges, the temple and landmarks have no collision.**
-- **Trees have no collision either.** Landing beside them used to put the landed camera inside a crown. The foliage shader now dissolves leaves (dithered) within 9 m of the camera and within 4 m (2 m at the mech) of the line from the camera to the mech (`foliageClear` in `karst.ts`, set each frame in `main.ts`). `node tools/landings.cjs <url> [n] [shotsDir]` lands beside n trees and shoots each landing whose camera is inside a crown or behind one.
+- **Trees have no collision either.** Landing beside them used to put the landed camera inside a crown. The foliage shader now dissolves leaves (dithered) within 9 m of the camera and within 4 m of the line from the camera to the mech (its collar, 7.5 m up, when landed, so the head and shoulders stay clear) (`foliageClear` in `karst.ts`, set each frame in `main.ts`). `node tools/landings.cjs <url> [n] [shotsDir]` lands beside n trees and shoots each landing whose camera is inside a crown or behind one.
 
 **Changing the layout**
 - Adding islands before the random placement changes which random peaks and islands appear, because placement avoids existing islands.

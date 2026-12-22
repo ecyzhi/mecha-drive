@@ -656,8 +656,9 @@ function tick() {
   rig.title = state === 'title';
   rig.landed = flight.landed && state !== 'title';
   rig.update(dt, flight.position, flight.quaternion, flight.speed, boosting, input, (x, z) => world.groundAt(x, z));
-  // Keep leaves out of the way between the camera and the mech (its chest when standing).
-  foliageClear.uClearTo.value.copy(flight.position).y += flight.landed ? 5.8 : 0;
+  // Keep leaves out of the way between the camera and the mech (its collar when standing, so the
+  // 4 m round it takes in the head and shoulders).
+  foliageClear.uClearTo.value.copy(flight.position).y += flight.landed ? 7.5 : 0;
 
   // Trails
   mech.root.updateMatrixWorld(true);

@@ -666,11 +666,11 @@ function getFoliageMaterial() {
         '#include <clipping_planes_fragment>',
         `#include <clipping_planes_fragment>
   {
-    // Gone within 9 m of the camera and within 4 m (narrowing to 2 at the mech) of the line to the
-    // mech, fully back 1.5 m further out; a screen-space dither fades between.
+    // Gone within 9 m of the camera and within 4 m of the line to the mech, fully back 1.5 m
+    // further out; a screen-space dither fades between.
     vec3 ab = uClearTo - cameraPosition;
     float t = clamp(dot(vFPos - cameraPosition, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
-    float r = mix(4.0, 2.0, t);
+    float r = 4.0;
     float keep = min(smoothstep(r, r + 1.5, length(cameraPosition + ab * t - vFPos)), smoothstep(9.0, 10.5, distance(vFPos, cameraPosition)));
     float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     if (dither >= keep) discard;
