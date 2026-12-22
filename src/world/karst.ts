@@ -645,15 +645,37 @@ function bendNormals(g: THREE.BufferGeometry, c: THREE.Vector3, amount: number, 
 }
 
 let foliageMat: THREE.MeshStandardMaterial | null = null;
+/**
+ * Where the camera looks: foliage near the camera, and on the line from it to this point, dissolves
+ * (dithered), so a landing beside a tree, or a low pass over a forest, never fills the view with leaves.
+ * main.ts sets it to the mech each frame.
+ */
+export const foliageClear = { uClearTo: { value: new THREE.Vector3(0, -1e5, 0) } };
+
 function getFoliageMaterial() {
   if (foliageMat) return foliageMat;
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uClearTo = foliageClear.uClearTo;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vFPos;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vFPos;\nfloat fLeaf;\n${KARST_NOISE_GLSL}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vFPos;\nuniform vec3 uClearTo;\nfloat fLeaf;\n${KARST_NOISE_GLSL}`)
+      .replace(
+        '#include <clipping_planes_fragment>',
+        `#include <clipping_planes_fragment>
+  {
+    // Gone within 9 m of the camera and within 4 m of the line to the mech, fully back 1.5 m
+    // further out; a screen-space dither fades between.
+    vec3 ab = uClearTo - cameraPosition;
+    float t = clamp(dot(vFPos - cameraPosition, ab) / max(dot(ab, ab), 1e-3), 0.0, 1.0);
+    float r = 4.0;
+    float keep = min(smoothstep(r, r + 1.5, length(cameraPosition + ab * t - vFPos)), smoothstep(9.0, 10.5, distance(vFPos, cameraPosition)));
+    float dither = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    if (dither >= keep) discard;
+  }`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
