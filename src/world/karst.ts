@@ -71,18 +71,41 @@ vec3 kBump(vec3 surfPos, vec3 surfNorm, float h, float scale) {
 /** 1 blends two rock projections on the walls (smoother on diagonal faces); 0 uses one, for Low. */
 export const pillarRockBlend = { value: 1 };
 
+// Sandstone detail (public/textures/rock.jpg): generated in ComfyUI from the cliff references
+// (tools/comfy/rock_texture.json) and made tileable with tools/tile-texture.cjs. Until it
+// arrives, or if it never does, a 1x1 texture in its average colour stands in, which the shader
+// divides out to plain stone instead of black.
+const ROCK_TEX_MEAN = new THREE.Color().setRGB(0.78, 0.68, 0.5);
+const rockTexUniform = { value: rockPlaceholder() as THREE.Texture };
+function rockPlaceholder() {
+  const c = ROCK_TEX_MEAN.clone().convertLinearToSRGB();
+  const t = new THREE.DataTexture(new Uint8Array([c.r * 255, c.g * 255, c.b * 255, 255]), 1, 1);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+/** Resolves once the rock texture has loaded, or failed (the placeholder then stays). */
+export const rockTextureReady: Promise<void> = new Promise((resolve) => {
+  new THREE.TextureLoader().load(
+    './textures/rock.jpg',
+    (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      rockTexUniform.value = tex;
+      resolve();
+    },
+    undefined,
+    () => resolve(),
+  );
+});
+
 export function getPillarMaterial(): THREE.MeshStandardMaterial {
   if (pillarMat) return pillarMat;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRockBlend = pillarRockBlend;
-    // Sandstone detail (public/textures/rock.jpg): generated in ComfyUI from the cliff references
-    // (tools/comfy/rock_texture.json) and made tileable with tools/tile-texture.cjs.
-    const tex = new THREE.TextureLoader().load('./textures/rock.jpg');
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    sh.uniforms.uRockTex = { value: tex };
+    sh.uniforms.uRockTex = rockTexUniform;
     sh.uniforms.uRockLit = { value: new THREE.Color('#e2d3b8') };
     sh.uniforms.uRockDark = { value: new THREE.Color('#7f776a') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
@@ -207,7 +230,7 @@ vec2 kBlocks(vec2 sp) {
   float bcrack = bk.x * bfade * (1.0 - cover);
   rock *= 1.0 + bk.y * 0.26 * (1.0 - cover);
   rock *= 1.0 - 0.5 * bcrack;
-  float rockH = (txL - 0.65) * 2.5 + strata * 0.2 + grain * 0.15 + block * 0.5 - joint * 0.3 - vcrack * 0.25 - stain * 0.2;
+  float rockH = (txL - 0.65) * 1.0 + strata * 0.2 + grain * 0.15 + block * 0.5 - joint * 0.3 - vcrack * 0.25 - stain * 0.2;
   col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Grass bumps gently: its fine speckle aliased into blocky pixel noise in the lighting.
