@@ -253,7 +253,9 @@ export function createPillar(spec: PillarSpec): Pillar {
   const height = top - BASE_Y;
   const detail = spec.detail ?? 1;
   const rows = Math.round(Math.max(40, Math.min(150, Math.round(height / 7))) * detail);
-  const radial = Math.round(Math.max(40, Math.min(88, Math.round(radius / 3.2))) * detail);
+  // Columns of whole segments, so every joint lands on a vertex and stays a sharp slot.
+  const cols = 7 + (seed % 6);
+  const radial = cols * Math.max(4, Math.round(8 * detail));
   const leanDir = seed * 2.399;
   const leanX = Math.cos(leanDir) * lean * radius;
   const leanZ = Math.sin(leanDir) * lean * radius;
@@ -269,8 +271,7 @@ export function createPillar(spec: PillarSpec): Pillar {
   // Columnar jointing: the wall is a ring of upright slabs, each standing proud or set back,
   // with flat faces and sharp, cracked joints between them. Slabs shift every few courses,
   // so the face reads as stacked blocks rather than one smooth drum.
-  const cols = 7 + (seed % 6);
-  const colPhase = bandHash(seed, 91);
+  const colPhase = Math.round(bandHash(seed, 91) * radial) / radial;
   const courseH = 22 + (seed % 7) * 5;
   const column = (a: number, y: number) => {
     const u = (a / (Math.PI * 2)) * cols + colPhase * cols;
@@ -289,7 +290,9 @@ export function createPillar(spec: PillarSpec): Pillar {
     const amp = spec.flat ? 0.3 : 1;
     const off = (here + (next - here) * smoothstep(0.86, 1.0, f)) * amp;
     const joint = 1 - smoothstep(0.0, 0.07, Math.min(f, 1 - f));
-    return { off, joint };
+    // Flat faces: each column is a plane, not an arc, so the pillar is a jointed prism.
+    const facet = 1 - (1 - Math.cos(Math.PI / cols) / Math.cos((f - 0.5) * (Math.PI * 2) / cols)) * amp;
+    return { off, joint: joint * amp, facet };
   };
   // Each pillar has its own build: some taper to needles, some stay broad blocks, and the
   // cross-section is stretched so they are not all round.
@@ -316,7 +319,7 @@ export function createPillar(spec: PillarSpec): Pillar {
   const girth = (y: number) => {
     const t = (y - BASE_Y) / height;
     const neck = 1 + 0.16 * (noise2(y * 0.0035 + seed * 1.7, seed, seed + 21) - 0.5) * 2;
-    return neck * (1 + 0.45 * Math.pow(1 - t, 3)) * (1.08 - 0.08 * t) * (1 + taper * 0.5 - taper * t);
+    return neck * (1 + 0.2 * Math.pow(1 - t, 3)) * (1.08 - 0.08 * t) * (1 + taper * 0.5 - taper * t);
   };
   const round = Math.min(16, radius * 0.12);
   const radiusAtY = (a: number, y: number) => {
@@ -325,7 +328,7 @@ export function createPillar(spec: PillarSpec): Pillar {
     // Ledges break off column by column instead of ringing the whole pillar like a layer cake.
     const ci = Math.floor((a / (Math.PI * 2)) * cols + colPhase * cols);
     const ledge = 1 + (band(y) - 1) * (bandHash(((ci % cols) + cols) % cols, seed + 29) > 0.45 ? 1 : 0.15);
-    let r = radius * outline(a, y) * ell * girth(y) * ledge * (1 + col.off) * (1 - 0.2 * fissure(a, y)) * (1 - 0.06 * col.joint);
+    let r = radius * outline(a, y) * ell * girth(y) * ledge * (1 + col.off) * (1 - 0.08 * fissure(a, y)) * (1 - 0.14 * col.joint) * col.facet;
     // Rounded shoulder into the summit.
     const d = (y - (top - round)) / round;
     if (d > 0) r -= round * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
