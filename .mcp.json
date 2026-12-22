@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "sculta": {
-      "command": "npx",
-      "args": ["-y", "-p", "sculta-3d@0.4.7", "sculta-mcp"]
-    }
-  }
-}
