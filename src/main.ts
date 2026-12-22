@@ -787,6 +787,8 @@ async function boot() {
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
+  // The far mountains are built once the title is up, off the loading screen's clock.
+  setTimeout(() => world.buildDeferred(), 300);
   (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom, grade }, camera, mech, renderer, scene };
 }
 

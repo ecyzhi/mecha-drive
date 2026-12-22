@@ -311,7 +311,7 @@ Units are metres. Y is up and the start faces north (−Z).
 5. **Mobile and low-end GPUs are untested on real devices.** Touch controls exist. Check that Low quality stays near 60 FPS; if it does, its 0.7 pixel ratio can go up, because phones look blurry.
 6. Possible additions the owner has shown interest in: stronger golden-hour mood (warmer key light, god rays through peaks), and more of the key-art composition (more bridges and terraces around the temple).
 7. **Title screen.** The mech is small and far away; frame it larger, beside the logo.
-8. **Loading time.** About 4 s on the owner's PC, mostly shader compiling and building the pillars on the main thread. The pillar geometry could move to a worker.
+8. **Loading time.** About 4 s on the owner's PC, mostly shader compiling and building the pillars on the main thread. The mountains are already built after the title shows (`world.buildDeferred`), and boot waits up to 4 s for the rock texture. The pillar geometry could move to a worker.
 
 ## 10. Conventions
 

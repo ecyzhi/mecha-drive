@@ -366,13 +366,28 @@ export function createPillar(spec: PillarSpec): Pillar {
     return neck * (1 + 0.2 * Math.pow(1 - t, 3)) * (1.08 - 0.08 * t) * (1 + taper * 0.5 - taper * t);
   };
   const round = Math.min(16, radius * 0.12);
+  // Per-row values are cached (one row of vertices shares y), and the last fissure and joint
+  // are kept for the vertex's shade: building pillars is most of the loading time on phones.
+  let rowY = NaN;
+  let rowGirth = 1;
+  let rowBand = 1;
+  let lastFissure = 0;
+  let lastJoint = 0;
   const radiusAtY = (a: number, y: number) => {
+    if (y !== rowY) {
+      rowY = y;
+      rowGirth = girth(y);
+      rowBand = band(y);
+    }
     const col = column(a, y);
+    const fis = fissure(a, y);
+    lastFissure = fis;
+    lastJoint = col.joint;
     const ell = 1 + (stretch - 1) * Math.cos(2 * (a - stretchDir));
     // Ledges break off column by column instead of ringing the whole pillar like a layer cake.
     const ci = Math.floor((a / (Math.PI * 2)) * cols + colPhase * cols);
-    const ledge = 1 + (band(y) - 1) * (bandHash(((ci % cols) + cols) % cols, seed + 29) > 0.45 ? 1 : 0.15);
-    let r = radius * outline(a, y) * ell * girth(y) * ledge * (1 + col.off) * (1 - 0.08 * fissure(a, y)) * (1 - 0.14 * col.joint) * col.facet;
+    const ledge = 1 + (rowBand - 1) * (bandHash(((ci % cols) + cols) % cols, seed + 29) > 0.45 ? 1 : 0.15);
+    let r = radius * outline(a, y) * ell * rowGirth * ledge * (1 + col.off) * (1 - 0.08 * fis) * (1 - 0.14 * col.joint) * col.facet;
     // Rounded shoulder into the summit.
     const d = (y - (top - round)) / round;
     if (d > 0) r -= round * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
@@ -399,7 +414,7 @@ export function createPillar(spec: PillarSpec): Pillar {
       const a = (j / radial) * Math.PI * 2;
       const r = radiusAtY(a, y);
       pos.push(Math.cos(a) * r + leanX * lt, y, Math.sin(a) * r + leanZ * lt);
-      info.push(top - y, 1 - Math.max(fissure(a, y) * 0.75, column(a, y).joint * 0.8));
+      info.push(top - y, 1 - Math.max(lastFissure * 0.75, lastJoint * 0.8));
     }
   }
   // Summit plateau: rings from the rim inward.

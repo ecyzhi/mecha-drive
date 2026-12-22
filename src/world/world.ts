@@ -20,6 +20,8 @@ export interface Landmark {
 
 export interface World {
   group: THREE.Group;
+  /** Builds the far mountains; call once the game is on screen, to keep loading short. */
+  buildDeferred(): void;
   islands: Island[];
   peaks: Peak[];
   landmarks: Landmark[];
@@ -410,6 +412,9 @@ export function createWorld(seed = 1337): World {
       lodScale = Math.max(0.8, lod);
       pillarRockBlend.value = lod < 0.5 ? 0 : 1;
       forest.setDetail(density, lod);
+    },
+    buildDeferred() {
+      massifs.build();
     },
     groundAt(x, z) {
       let best = -Infinity;

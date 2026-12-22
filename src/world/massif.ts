@@ -109,6 +109,7 @@ function buildMassif(spec: MassifSpec, res: number): THREE.BufferGeometry {
     const x = pos[v * 3];
     const y = pos[v * 3 + 1];
     const z = pos[v * 3 + 2];
+    if (y <= BASE_Y) continue; // outside the footprint: never drawn
     const ny = nrm.getY(v);
     const streak = fbm2(x * 0.004, y * 0.0009 + z * 0.004, 3, seed + 5);
     rock.copy(ROCK_DARK).lerp(ROCK_LIT, THREE.MathUtils.clamp(0.25 + streak * 0.9, 0, 1));
@@ -127,7 +128,11 @@ function buildMassif(spec: MassifSpec, res: number): THREE.BufferGeometry {
 }
 
 /** Massifs placed in a broken ring beyond the flight boundary. */
-export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; specs: MassifSpec[] } {
+/**
+ * The mesh starts as one empty triangle, so its shader compiles with the rest at load; `build()`
+ * fills in the mountains (about 0.1 s, 0.4 s on a slow phone), called once the game is showing.
+ */
+export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; specs: MassifSpec[]; build: () => void } {
   const rand = mulberry32(seed);
   const specs: MassifSpec[] = [];
   const count = 7;
@@ -145,6 +150,7 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
     back.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, radius: 3600 + farRand() * 1600, height: 4200 + farRand() * 2600, seed: Math.floor(farRand() * 1e6) });
   }
   const res = Math.round(108 * detail);
+  const buildGeometry = () => {
   const geos = [...specs.map((s) => buildMassif(s, res)), ...back.map((s) => buildMassif(s, Math.round(56 * detail)))];
   // One geometry: index offsets shift per massif.
   const merged = new THREE.BufferGeometry();
@@ -172,6 +178,10 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
   merged.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
   merged.setIndex(I);
   merged.computeBoundingSphere();
+  return merged;
+  };
+  const stub = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) stub.setAttribute(name, new THREE.Float32BufferAttribute(new Float32Array(9), 3));
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
   // The cloud sea swallows each mountain's foot instead of cutting it off on a line.
   mat.onBeforeCompile = (sh) => {
@@ -198,9 +208,16 @@ export function createMassifs(seed: number, detail = 1): { mesh: THREE.Mesh; spe
 #include <fog_fragment>`,
       );
   };
-  const mesh = new THREE.Mesh(merged, mat);
+  const mesh = new THREE.Mesh(stub, mat);
   mesh.name = 'massifs';
   mesh.castShadow = false;
   mesh.receiveShadow = false;
-  return { mesh, specs };
+  let built = false;
+  const build = () => {
+    if (built) return;
+    built = true;
+    mesh.geometry = buildGeometry();
+    stub.dispose();
+  };
+  return { mesh, specs, build };
 }
