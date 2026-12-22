@@ -7,6 +7,7 @@ import { createClouds, type CloudSystem } from './clouds';
 import { createBridge } from './bridge';
 import { createDistantRanges, type Peak } from './mountains';
 import { createTemple } from './temple';
+import { createMassifs } from './massif';
 import { mergeStatic } from './merge';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cliffSpots, createForest, createPillar, getPillarMaterial, pillarRockBlend, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
@@ -19,6 +20,8 @@ export interface Landmark {
 
 export interface World {
   group: THREE.Group;
+  /** Builds the far mountains; call once the game is on screen, to keep loading short. */
+  buildDeferred(): void;
   islands: Island[];
   peaks: Peak[];
   landmarks: Landmark[];
@@ -147,6 +150,9 @@ export function createWorld(seed = 1337): World {
     if (made) clusters++;
   }
   group.add(createDistantRanges());
+  // Mountain massifs rising from the clouds beyond the boundary, behind the far stone forests.
+  const massifs = createMassifs(777);
+  group.add(massifs.mesh);
   // Far stone forests beyond the flight boundary, fading into the haze.
   {
     const far = mulberry32(4242);
@@ -156,20 +162,34 @@ export function createWorld(seed = 1337): World {
       const a = far() * Math.PI * 2;
       const d = 9800 + far() * 6500;
       const r = 140 + far() * 360;
-      const p = createPillar({ x: Math.cos(a) * d, z: Math.sin(a) * d, top: 500 + far() * 1300, radius: r, seed: 900 + i, lean: (far() - 0.5) * 0.4, detail: 0.5 });
+      const top = 500 + far() * 1300;
+      const lean = (far() - 0.5) * 0.4;
+      const px = Math.cos(a) * d;
+      const pz = Math.sin(a) * d;
+      // None inside a mountain: they would poke out of its slopes.
+      if (massifs.specs.some((m) => Math.hypot(px - m.x, pz - m.z) < m.radius * 0.8)) continue;
+      const p = createPillar({ x: px, z: pz, top, radius: r, seed: 900 + i, lean, detail: 0.5 });
       sectors[Math.floor((a / (Math.PI * 2)) * sectors.length)].push(p.mesh.geometry.translate(p.spec.x, 0, p.spec.z));
     }
     for (const s of sectors) if (s.length) group.add(new THREE.Mesh(mergeGeometries(s), getPillarMaterial()));
   }
 
   // The temple sits on the summit's south rim, its front wall dropping down the cliff.
-  const templeFront = templePillar.rimRadius(Math.PI / 2) * 1.0;
+  // The narrowest rim across the terrace's width, so no corner of the wall stands past the cliff.
+  const templeFront = Math.min(...[-0.48, -0.36, -0.24, -0.12, 0, 0.12, 0.24, 0.36, 0.48].map((d) => templePillar.rimRadius(Math.PI / 2 + d) * Math.cos(d)));
   const templeScale = 1.6;
   const temple = createTemple(templeFront / templeScale);
   temple.group.scale.setScalar(templeScale);
   temple.group.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
   temple.group.rotation.y = Math.PI; // faces the start (south)
   group.add(mergeStatic(temple.group));
+  // The terraces' paving is ground too (temple.ts: lower 124 x 58 at 0.4, upper 104 x 58 at 7.4,
+  // in temple units), or a mech landing on them stands inside the stone. Local z maps to -z.
+  const tF = templeFront / templeScale;
+  const terraces = [
+    { hx: 62, z0: -tF, z1: -tF + 58, top: 0.4 },
+    { hx: 52, z0: -tF + 58, z1: -tF + 116, top: 7.4 },
+  ].map((t) => ({ x0: TEMPLE.x - t.hx * templeScale, x1: TEMPLE.x + t.hx * templeScale, z0: TEMPLE.z - t.z1 * templeScale, z1: TEMPLE.z - t.z0 * templeScale, top: TEMPLE.h + t.top * templeScale }));
   // Temple-local (x, z) maps to world (-x, -z) around the summit centre.
   const templeTrees = temple.trees.map((t) => new THREE.Vector3(TEMPLE.x - t.x * templeScale, TEMPLE.h + t.y * templeScale, TEMPLE.z - t.z * templeScale));
 
@@ -241,6 +261,8 @@ export function createWorld(seed = 1337): World {
 
   const ruins = createRuins(5);
   ruins.position.set(shrine.x, shrine.heightAt(shrine.x, shrine.z) - 2, shrine.z);
+  // The shrine's stone floor (a 6 m slab centred 1 m up, 126 m across at the top) is ground too.
+  const shrineFloor = { x: shrine.x, z: shrine.z, top: ruins.position.y + 4, r: 110 * 1.15 };
   const altar = ruins.getObjectByName('altar')!;
   group.add(mergeStatic(ruins, (o) => o === altar));
 
@@ -269,9 +291,10 @@ export function createWorld(seed = 1337): World {
   const woods = (pt: THREE.Vector3) => fbm2(pt.x * 0.011, pt.z * 0.011, 3, 4242) > 0.45;
   for (const p of pillars) {
     addSpots(scatterOnPillar(p, 6.5, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined).filter(woods));
-    // Round shrubs on the cliff faces: lone dark cones read as specks floating off the rock.
+    // Shrubs only just under the rim: lone ones lower down read as green dots stuck on the rock.
     for (const pt of cliffSpots(p, p.spec.seed * 17 + 3).filter((_, i) => i % 3 === 0)) {
-      spots.push({ p: pt, s: (0.6 + Math.pow(rand(), 1.4) * 1.0) * 0.75, conifer: false });
+      const s = (0.6 + Math.pow(rand(), 1.4) * 1.0) * 0.75;
+      if (pt.y > p.spec.top - 45) spots.push({ p: pt, s, conifer: false });
       rand(); // keep the seeded sequence, so later random placement is unchanged
     }
   }
@@ -390,6 +413,9 @@ export function createWorld(seed = 1337): World {
       pillarRockBlend.value = lod < 0.5 ? 0 : 1;
       forest.setDetail(density, lod);
     },
+    buildDeferred() {
+      massifs.build();
+    },
     groundAt(x, z) {
       let best = -Infinity;
       for (const pk of peaks) {
@@ -401,6 +427,8 @@ export function createWorld(seed = 1337): World {
         const h = isl.heightAt(x, z);
         if (h > best) best = h;
       }
+      if (Math.hypot(x - shrineFloor.x, z - shrineFloor.z) < shrineFloor.r) best = Math.max(best, shrineFloor.top);
+      for (const t of terraces) if (x > t.x0 && x < t.x1 && z > t.z0 && z < t.z1) best = Math.max(best, t.top);
       return best;
     },
   };

@@ -10,6 +10,7 @@ import { loadSettings, saveSettings, type Quality } from './core/settings';
 import { SKY_PRESETS, applyPresetToUniforms, atmosphereUniforms, sunDirection, type SkyPresetId } from './world/atmosphere';
 import { createSky } from './world/sky';
 import { createWorld, type Landmark } from './world/world';
+import { rockTextureReady } from './world/karst';
 import { CloudPass, LightShaftPass, createCloudNoise } from './world/volumetric';
 import { Mech, PAINTS, type Paint } from './mech/mech';
 import { FlightModel, LANDING_RANGE } from './mech/flight';
@@ -780,11 +781,14 @@ async function boot() {
   showTitle();
   const passes = new THREE.Group();
   if (settings.quality !== 'low') for (const m of [...cloudPass.materials, ...shaftPass.materials]) passes.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m));
-  await Promise.all([compileShaders(scene), compileShaders(passes)]);
+  // The rock texture is small, but give it a few seconds so the cliffs don't pop in once flying.
+  await Promise.all([compileShaders(scene), compileShaders(passes), Promise.race([rockTextureReady, new Promise((r) => setTimeout(r, 4000))])]);
   warmUp();
   renderer.setAnimationLoop(tick);
   // Hide the loader once the first frames have been drawn (shaders compiled).
   requestAnimationFrame(() => requestAnimationFrame(() => $('loading').classList.add('done')));
+  // The far mountains are built once the title is up, off the loading screen's clock.
+  setTimeout(() => world.buildDeferred(), 300);
   (window as unknown as { __mecha: unknown }).__mecha = { flight, world, rig, startFlight, state: () => state, passes: { cloudPass, shaftPass, bloom, grade }, camera, mech, renderer, scene };
 }
 

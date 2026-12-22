@@ -71,13 +71,43 @@ vec3 kBump(vec3 surfPos, vec3 surfNorm, float h, float scale) {
 /** 1 blends two rock projections on the walls (smoother on diagonal faces); 0 uses one, for Low. */
 export const pillarRockBlend = { value: 1 };
 
+// Sandstone detail (public/textures/rock.jpg): generated in ComfyUI from the cliff references
+// (tools/comfy/rock_texture.json) and made tileable with tools/tile-texture.cjs. Until it
+// arrives, or if it never does, a 1x1 texture in its average colour stands in, which the shader
+// divides out to plain stone instead of black.
+const ROCK_TEX_MEAN = new THREE.Color().setRGB(0.78, 0.68, 0.5);
+const rockTexUniform = { value: rockPlaceholder() as THREE.Texture };
+function rockPlaceholder() {
+  const c = ROCK_TEX_MEAN.clone().convertLinearToSRGB();
+  const t = new THREE.DataTexture(new Uint8Array([c.r * 255, c.g * 255, c.b * 255, 255]), 1, 1);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+/** Resolves once the rock texture has loaded, or failed (the placeholder then stays). */
+export const rockTextureReady: Promise<void> = new Promise((resolve) => {
+  new THREE.TextureLoader().load(
+    './textures/rock.jpg',
+    (tex) => {
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      rockTexUniform.value = tex;
+      resolve();
+    },
+    undefined,
+    () => resolve(),
+  );
+});
+
 export function getPillarMaterial(): THREE.MeshStandardMaterial {
   if (pillarMat) return pillarMat;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uRockBlend = pillarRockBlend;
-    sh.uniforms.uRockLit = { value: new THREE.Color('#cfa77a') };
-    sh.uniforms.uRockDark = { value: new THREE.Color('#4d3f33') };
+    sh.uniforms.uRockTex = rockTexUniform;
+    sh.uniforms.uRockLit = { value: new THREE.Color('#e2d3b8') };
+    sh.uniforms.uRockDark = { value: new THREE.Color('#7f776a') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
     sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
     sh.uniforms.uGreenLit = { value: new THREE.Color('#a2bd48') };
@@ -102,6 +132,7 @@ uniform vec3 uGreenDark;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 uniform float uRockBlend;
+uniform sampler2D uRockTex;
 float kHeight;
 ${KARST_NOISE_GLSL}
 // Rock pattern for one projection: streaks, strata, grain and water stains.
@@ -111,6 +142,27 @@ vec4 kRock(vec2 sp) {
     kNoise(vec2(sp.x * 0.012, sp.y * 0.11)),
     kNoise(sp * 0.55) * 0.55 + kNoise(sp * 2.2) * 0.45,
     kFbm(vec2(sp.x * 0.07 + 3.1, sp.y * 0.0016)));
+}
+// Blocky jointing: upright blocks 9 to 15 m wide, broken across every 10 to 30 m at
+// heights of their own. Returns (crack 0..1, block shade -0.5..0.5).
+vec2 kBlocks(vec2 sp) {
+  float x = sp.x / 12.0 + (kNoise(vec2(sp.y * 0.012, 3.0)) - 0.5) * 0.9;
+  float cx = floor(x);
+  float fx = fract(x);
+  float h = 18.0 + 32.0 * kHash(vec2(cx, 7.0));
+  float y = sp.y / h + kHash(vec2(cx, 13.0)) + (kNoise(vec2(sp.x * 0.15, 5.0)) - 0.5) * 0.35;
+  float cy = floor(y);
+  float fy = fract(y);
+  // Crack widths in block units: about 0.5 m across, 0.4 m along the bedding.
+  float wx = 0.07;
+  float wy = 0.7 / h;
+  float ex = min(fx, 1.0 - fx) / wx;
+  float ey = min(fy, 1.0 - fy) / wy;
+  // Not every joint is open: some upright joints and most bedding breaks stay closed.
+  float openX = step(0.3, kHash(vec2(floor(x + 0.5), floor(sp.y / 40.0))));
+  float openY = step(0.45, kHash(vec2(cx, floor(y + 0.5) + 31.0)));
+  float crack = max((1.0 - smoothstep(0.4, 1.2, ex)) * openX, (1.0 - smoothstep(0.4, 1.2, ey * 1.3)) * openY);
+  return vec2(crack, kHash(vec2(cx, cy)) - 0.5);
 }`,
       )
       .replace(
@@ -127,10 +179,16 @@ vec4 kRock(vec2 sp) {
   vec4 rk = (n.y > 0.6 || uRockBlend < 0.5) ? kRock(sp) : mix(kRock(vec2(vKPos.x, vKPos.y)), kRock(vec2(vKPos.z, vKPos.y)), bwR);
   float streak = rk.x;
   float strata = rk.y;
-  float grain = rk.z;
+  // Fine grain fades before it reaches pixel size, or it sparkles on grazing walls.
+  float grain = mix(rk.z, 0.5, smoothstep(0.25, 0.9, length(fwidth(sp * 2.2))));
   vec3 rock = mix(uRockDark, uRockLit, clamp(0.2 + 0.75 * streak, 0.0, 1.0));
-  rock *= 0.82 + 0.3 * strata;
+  // Strata only faintly: the references read as vertical columns, not a layer cake.
+  rock *= 0.95 + 0.07 * strata;
   rock *= 0.88 + 0.22 * grain;
+  // The texture carries the real stone detail: joints, chips, streaks. 48 m a tile.
+  vec3 tx = (n.y > 0.6 || uRockBlend < 0.5) ? texture2D(uRockTex, sp / 48.0).rgb : mix(texture2D(uRockTex, vec2(vKPos.x, vKPos.y) / 48.0).rgb, texture2D(uRockTex, vec2(vKPos.z, vKPos.y) / 48.0).rgb, bwR);
+  float txL = dot(tx, vec3(0.3, 0.55, 0.15));
+  rock *= mix(vec3(1.0), tx / vec3(0.78, 0.68, 0.5), 0.85);
   // Dark water stains running down from the rim.
   float stain = smoothstep(0.5, 0.78, rk.w);
   rock = mix(rock, rock * vec3(0.48, 0.5, 0.5), stain * 0.7);
@@ -143,10 +201,10 @@ vec4 kRock(vec2 sp) {
   float bw = smoothstep(0.25, 0.75, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
   up = smoothstep(0.5, 0.9, n.y + (kNoise(sp * 0.06) - 0.5) * 0.3);
   float hangN = mix(kFbm(spZ * vec2(0.03, 0.018) + 3.0), kFbm(spX * vec2(0.03, 0.018) + 3.0), bw);
-  float hang = smoothstep(300.0, 0.0, topDist) * smoothstep(0.28, 0.58, hangN);
+  float hang = smoothstep(130.0, 0.0, topDist) * smoothstep(0.36, 0.62, hangN);
   float clumpN = mix(kFbm(spZ * vec2(0.028, 0.02) + 9.0), kFbm(spX * vec2(0.028, 0.02) + 9.0), bw);
-  float clumps = smoothstep(0.55, 0.78, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
-  float cover = clamp(max(up, max(hang, clumps * 0.7)), 0.0, 1.0);
+  float clumps = smoothstep(0.62, 0.84, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
+  float cover = clamp(max(up, max(hang, clumps * 0.45)), 0.0, 1.0);
   // The fine octave fades as it nears pixel size, so grass doesn't dither.
   float fwL = length(fwidth(sp * 3.7));
   float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + mix(kNoise(sp * 3.7), 0.5, smoothstep(0.25, 0.8, fwL)) * 0.5;
@@ -160,14 +218,19 @@ vec4 kRock(vec2 sp) {
   col *= mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Bedding joints every few metres and blocky vertical cracks between them.
-  float near = 1.0 - smoothstep(60.0, 260.0, length(vViewPosition));
+  float near = 1.0 - smoothstep(80.0, 520.0, length(vViewPosition));
   float cy = sp.y / 6.5 + kNoise(vec2(sp.x * 0.02, sp.y * 0.01)) * 1.5;
   float course = floor(cy);
   float joint = smoothstep(0.9, 1.0, fract(cy)) * kNoise(vec2(sp.x * 0.05, course)) * near;
   float block = kNoise(vec2(sp.x * 0.12 + course * 7.3, course * 1.7));
   float vcrack = smoothstep(0.9, 0.98, kNoise(vec2(sp.x * 0.35, course * 3.1))) * near;
-  float rockH = strata * 0.35 + grain * 0.35 + block * 0.5 - joint * 0.6 - vcrack * 0.5 - stain * 0.2;
-  rock *= 1.0 - 0.16 * max(joint, vcrack) * (1.0 - cover);
+  // Large blocks, both wall projections blended like the colour; fade once a crack is under a pixel.
+  vec2 bk = (n.y > 0.6) ? vec2(0.0) : (uRockBlend < 0.5 ? kBlocks(sp) : mix(kBlocks(spZ), kBlocks(spX), bwR));
+  float bfade = 1.0 - smoothstep(0.04, 0.11, length(fwidth(sp / 12.0)));
+  float bcrack = bk.x * bfade * (1.0 - cover);
+  rock *= 1.0 + bk.y * 0.26 * (1.0 - cover);
+  rock *= 1.0 - 0.5 * bcrack;
+  float rockH = (txL - 0.65) * 1.0 + strata * 0.2 + grain * 0.15 + block * 0.5 - joint * 0.3 - vcrack * 0.25 - stain * 0.2;
   col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Grass bumps gently: its fine speckle aliased into blocky pixel noise in the lighting.
@@ -181,8 +244,9 @@ vec4 kRock(vec2 sp) {
   // Shade sides: cool sky light from above, warm bounce from below, and dark crevices,
   // so walls turned from the sun read as shadow instead of a flat wash.
   float skyFace = 0.5 + 0.5 * normalize(vKNorm).y;
-  vec3 amb = mix(vec3(1.0, 0.8, 0.62), vec3(0.7, 0.8, 1.0), skyFace);
-  reflectedLight.indirectDiffuse *= amb * mix(0.38, 1.0, vInfo.y);
+  vec3 amb = mix(vec3(0.95, 0.78, 0.62), vec3(0.6, 0.72, 1.0), skyFace);
+  // Cooler, deeper shade, so sunlit faces glow warm against it as in the references.
+  reflectedLight.indirectDiffuse *= amb * mix(0.34, 0.95, vInfo.y);
 }`,
       )
       .replace(
@@ -200,6 +264,14 @@ vec4 kRock(vec2 sp) {
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
 {
+  // Walls shade by their flat faces, not smoothed normals, so the blocks read as cut planes
+  // with hard edges instead of melted, rounded flutes.
+  vec3 faceN = normalize(cross(dFdx(-vViewPosition), dFdy(-vViewPosition)));
+  if (dot(faceN, normal) < 0.0) faceN = -faceN;
+  float wall = 1.0 - smoothstep(0.55, 0.8, normalize(vKNorm).y);
+  // Not on the small up-facing steps between courses: lit by the sky they striped the walls blue.
+  float faceUp = abs(dot(faceN, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz)));
+  normal = normalize(mix(normal, faceN, 0.75 * wall * (1.0 - smoothstep(0.25, 0.5, faceUp))));
   float fade = 1.0 - smoothstep(300.0, 2500.0, length(vViewPosition));
   if (fade > 0.0) normal = kBump(-vViewPosition, normal, kHeight, 1.6 * fade);
 }`,
@@ -223,7 +295,9 @@ export function createPillar(spec: PillarSpec): Pillar {
   const height = top - BASE_Y;
   const detail = spec.detail ?? 1;
   const rows = Math.round(Math.max(40, Math.min(150, Math.round(height / 7))) * detail);
-  const radial = Math.round(Math.max(40, Math.min(88, Math.round(radius / 3.2))) * detail);
+  // Columns of whole segments, so every joint lands on a vertex and stays a sharp slot.
+  const cols = 7 + (seed % 6);
+  const radial = cols * Math.max(4, Math.round(8 * detail));
   const leanDir = seed * 2.399;
   const leanX = Math.cos(leanDir) * lean * radius;
   const leanZ = Math.sin(leanDir) * lean * radius;
@@ -234,8 +308,41 @@ export function createPillar(spec: PillarSpec): Pillar {
     const sa = Math.sin(a);
     const big = fbm2(ca * 1.3 + seed * 3.7 + y * 0.0011, sa * 1.3 - seed + y * 0.0007, 3, seed) - 0.5;
     const mid = noise2(ca * 3.2 + seed + y * 0.002, sa * 3.2 + y * 0.0013, seed + 11) - 0.5;
-    return Math.max(0.45, 1 + 0.75 * big + 0.22 * mid);
+    return Math.max(0.5, 1 + 0.5 * big + 0.12 * mid);
   };
+  // Columnar jointing: the wall is a ring of upright slabs, each standing proud or set back,
+  // with flat faces and sharp, cracked joints between them. Slabs shift every few courses,
+  // so the face reads as stacked blocks rather than one smooth drum.
+  const colPhase = Math.round(bandHash(seed, 91) * radial) / radial;
+  const courseH = 22 + (seed % 7) * 5;
+  const column = (a: number, y: number) => {
+    const u = (a / (Math.PI * 2)) * cols + colPhase * cols;
+    const ci = Math.floor(u);
+    const f = u - ci;
+    const slab = (c: number) => {
+      const cc = ((c % cols) + cols) % cols;
+      // Each column is a stack of blocks with bedding breaks at heights of its own, each block
+      // standing a little proud of or set back from the one below.
+      const ch = courseH * (0.7 + 0.9 * bandHash(cc, seed + 17));
+      const course = Math.floor((y + bandHash(cc, seed + 19) * ch) / ch);
+      return (bandHash(cc, seed + 7) - 0.5) * 0.26 + (bandHash(cc * 31 + course, seed + 13) - 0.5) * 0.07;
+    };
+    const here = slab(ci);
+    const next = slab(ci + 1);
+    // Flat face, then a quick step into the neighbour at the joint.
+    // The temple's flat summit keeps a calmer rim, so its terraces sit on rock.
+    const amp = spec.flat ? 0.3 : 1;
+    const off = (here + (next - here) * smoothstep(0.86, 1.0, f)) * amp;
+    const joint = 1 - smoothstep(0.0, 0.07, Math.min(f, 1 - f));
+    // Flat faces: each column is a plane, not an arc, so the pillar is a jointed prism.
+    const facet = 1 - (1 - Math.cos(Math.PI / cols) / Math.cos((f - 0.5) * (Math.PI * 2) / cols)) * amp;
+    return { off, joint: joint * amp, facet };
+  };
+  // Each pillar has its own build: some taper to needles, some stay broad blocks, and the
+  // cross-section is stretched so they are not all round.
+  const taper = 0.1 + 0.5 * bandHash(seed, 57) * (spec.flat ? 0 : 1);
+  const stretch = 1 + 0.35 * bandHash(seed, 63) * (spec.flat ? 0.3 : 1);
+  const stretchDir = bandHash(seed, 71) * Math.PI;
   // Vertical fissures between columnar blocks.
   const fissure = (a: number, y: number) => {
     const g = noise2(a * radial * 0.16 + seed, y * 0.0028, seed + 3);
@@ -248,19 +355,39 @@ export function createPillar(spec: PillarSpec): Pillar {
     // Each pillar has its own phase, so ledges on neighbours do not line up at the same heights.
     const f = (y + (seed % 97) * 7.3) / bh;
     const k = Math.floor(f);
-    const a = (bandHash(k, seed) - 0.5) * 0.2;
-    const b = (bandHash(k - 1, seed) - 0.5) * 0.2;
+    const a = (bandHash(k, seed) - 0.5) * 0.06;
+    const b = (bandHash(k - 1, seed) - 0.5) * 0.06;
     return 1 + b + (a - b) * smoothstep(0, 0.1, f - k);
   };
   // Necks and bulges along the height, and a wide, buttressed foot in the clouds.
   const girth = (y: number) => {
     const t = (y - BASE_Y) / height;
     const neck = 1 + 0.16 * (noise2(y * 0.0035 + seed * 1.7, seed, seed + 21) - 0.5) * 2;
-    return neck * (1 + 0.45 * Math.pow(1 - t, 3)) * (1.08 - 0.08 * t);
+    return neck * (1 + 0.2 * Math.pow(1 - t, 3)) * (1.08 - 0.08 * t) * (1 + taper * 0.5 - taper * t);
   };
   const round = Math.min(16, radius * 0.12);
+  // Per-row values are cached (one row of vertices shares y), and the last fissure and joint
+  // are kept for the vertex's shade: building pillars is most of the loading time on phones.
+  let rowY = NaN;
+  let rowGirth = 1;
+  let rowBand = 1;
+  let lastFissure = 0;
+  let lastJoint = 0;
   const radiusAtY = (a: number, y: number) => {
-    let r = radius * outline(a, y) * girth(y) * band(y) * (1 - 0.2 * fissure(a, y));
+    if (y !== rowY) {
+      rowY = y;
+      rowGirth = girth(y);
+      rowBand = band(y);
+    }
+    const col = column(a, y);
+    const fis = fissure(a, y);
+    lastFissure = fis;
+    lastJoint = col.joint;
+    const ell = 1 + (stretch - 1) * Math.cos(2 * (a - stretchDir));
+    // Ledges break off column by column instead of ringing the whole pillar like a layer cake.
+    const ci = Math.floor((a / (Math.PI * 2)) * cols + colPhase * cols);
+    const ledge = 1 + (rowBand - 1) * (bandHash(((ci % cols) + cols) % cols, seed + 29) > 0.45 ? 1 : 0.15);
+    let r = radius * outline(a, y) * ell * rowGirth * ledge * (1 + col.off) * (1 - 0.08 * fis) * (1 - 0.14 * col.joint) * col.facet;
     // Rounded shoulder into the summit.
     const d = (y - (top - round)) / round;
     if (d > 0) r -= round * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
@@ -287,7 +414,7 @@ export function createPillar(spec: PillarSpec): Pillar {
       const a = (j / radial) * Math.PI * 2;
       const r = radiusAtY(a, y);
       pos.push(Math.cos(a) * r + leanX * lt, y, Math.sin(a) * r + leanZ * lt);
-      info.push(top - y, 1 - fissure(a, y) * 0.75);
+      info.push(top - y, 1 - Math.max(lastFissure * 0.75, lastJoint * 0.8));
     }
   }
   // Summit plateau: rings from the rim inward.

@@ -7,7 +7,7 @@ Read this before changing anything. It covers what the project is, how it is bui
 - **Mecha Drive** is a browser 3D flight game. You pilot a winged mech above a golden sea of clouds, between granite peaks, floating islands, a temple on a mountain top, a giant stone halo and stone bridges.
 - **Live:** https://ecyzhi.com/mecha-drive/. `https://ecyzhi.github.io/mecha-drive/` redirects there through the owner's custom domain.
 - **Repo:** `ecyzhi/mecha-drive` (public). The default branch is `main`.
-- **Almost everything is procedural.** Geometry, materials, shaders, music and sound effects are generated in code. The exceptions are the mech's sculpted body, `public/mech/mech.glb` (made locally with ComfyUI, see section 7), `public/cover.jpg` (a game screenshot for social previews) and `public/favicon.svg`. The owner allowed generated assets for the mech on 2026-12-18; ask before adding other model or texture files.
+- **Almost everything is procedural.** Geometry, materials, shaders, music and sound effects are generated in code. The exceptions are the mech's sculpted body, `public/mech/mech.glb` (made locally with ComfyUI, see section 7), `public/cover.jpg` (a game screenshot for social previews), `public/favicon.svg` and `public/textures/rock.jpg` (the pillars' sandstone detail, generated with `tools/comfy/rock_texture.json` and made tileable with `tools/tile-texture.cjs`; the owner allowed it on 2026-12-22). The owner allowed generated assets for the mech on 2026-12-18; ask before adding other model or texture files.
 - **Inspiration.** The look is inspired by a sea-of-clouds mech flight demo ("Longwind" / changfeng). Names, world, mech design and code here are original. Don't copy another game's assets, characters, names or levels.
 
 ## 2. Stack and commands
@@ -56,8 +56,9 @@ src/world/
   sky.ts              Sky dome shader: 3-stop gradient, sun disc and glow, high cloud layer
   volumetric.ts       3D cloud noise, CloudPass (raymarched clouds + depth-aware upsample), LightShaftPass
   clouds.ts           Mesh cloud sea, wisps and billboard puffs (Low quality; the mesh sea also sits under the volumetrics)
-  karst.ts            Stone-forest pillars (geometry, rock/moss shader, mist at the feet), chunked instanced forests
+  karst.ts            Stone-forest pillars (jointed-column geometry, rock/moss shader over the rock texture, mist at the feet), chunked instanced forests
   mountains.ts        Distant ridge rings (the old granite peak builder is still here but unused)
+  massif.ts           Mountain massifs: forested granite mountains 12 to 14.5 km out, one merged heightfield mesh
   island.ts           Floating islands (grassy top, rocky root), heightAt / rimRadius, scatter helper
   temple.ts           Cloud Temple: terraces with marble balustrades, red-roofed halls, retaining wall
   bridge.ts           Arched stone footbridges with rails and lanterns
@@ -84,6 +85,7 @@ tools/silhouette.cjs  Outline overlap score and overlay, concept vs our turnarou
 tools/spans.cjs       Concept vs ours outline spans in metres per height, for sizing parts
 tools/comfy/          ComfyUI workflows (local only): mech_turnaround / mech_4view make concept sheets;
                       pixal3d_mech_api.json turns a 4-view sheet into the textured 3D mech
+tools/tile-texture.cjs Makes a generated image tileable and writes a JPEG (the pillars' rock texture)
 tools/mech-asset.cjs  Converts the raw Pixal3D GLB into public/mech/mech.glb (JPEG textures, cyan cores, glow mask)
 ```
 
@@ -280,7 +282,7 @@ Units are metres. Y is up and the start faces north (−Z).
 - **Temple summit:**
   - A flat-topped pillar at (0, −600), 620 m high, radius 235.
   - The temple faces south. Its front terrace sits on the south rim (`rimRadius(π/2)`); past the rim, the 32 m retaining wall's foot shows as a slab floating over the drop. The group is scaled 1.3. A waterfall pours off the west side.
-- **Stone forest** (`karst.ts`): the bridged summits east of the temple, a ring of massive pillars, up to 30 random clusters of 3 to 9 pillars capped below the tour route, and 110 low-detail pillars at 9.8 to 16.3 km. Pillar feet start at y = −420 and fade into mist under the cloud sea.
+- **Stone forest** (`karst.ts`): pillars are rings of upright slabs (columnar jointing) with their own taper and stretched cross-section, pale buff stone with greenery on tops and ledges; the bridged summits east of the temple, a ring of massive pillars, up to 30 random clusters of 3 to 9 pillars capped below the tour route, and 110 low-detail pillars at 9.8 to 16.3 km. Pillar feet start at y = −420 and fade into mist under the cloud sea.
 - **Bridges** link the temple to the first bridged summit and the summits to each other.
 - **Forests:** trees cover every summit, some cling to cliff faces, and courtyard trees come from `createTemple().trees`. They are one chunked instanced forest (`createForest`).
 - **Landmark islands:**
@@ -289,6 +291,7 @@ Units are metres. Y is up and the start faces north (−Z).
   - Cascade Steps: three islands near (−2800, 750), with waterfalls.
   - Sun Shrine: (2400, 1650).
 - **Random scenery** uses a fixed seed (1337): pillar clusters and 12 scattered islands that avoid the route, the landmarks and each other.
+- **Mountains:** seven forested granite massifs (`massif.ts`, seed 777) 12 to 14.5 km out, 3 to 5 km tall, and a coarser back range of nine larger ones 17.5 to 21 km out that fades blue. All are one mesh of about 177K triangles, drawn at every quality; far pillars inside a near massif's footprint are skipped.
 - **Background:** distant ridge rings at radius 20 and 26 km.
 
 **Collision**
@@ -308,7 +311,7 @@ Units are metres. Y is up and the start faces north (−Z).
 5. **Mobile and low-end GPUs are untested on real devices.** Touch controls exist. Check that Low quality stays near 60 FPS; if it does, its 0.7 pixel ratio can go up, because phones look blurry.
 6. Possible additions the owner has shown interest in: stronger golden-hour mood (warmer key light, god rays through peaks), and more of the key-art composition (more bridges and terraces around the temple).
 7. **Title screen.** The mech is small and far away; frame it larger, beside the logo.
-8. **Loading time.** About 4 s on the owner's PC, mostly shader compiling and building the pillars on the main thread. The pillar geometry could move to a worker.
+8. **Loading time.** About 4 s on the owner's PC, mostly shader compiling and building the pillars on the main thread. The mountains are already built after the title shows (`world.buildDeferred`), and boot waits up to 4 s for the rock texture. The pillar geometry could move to a worker.
 
 ## 10. Conventions
 
