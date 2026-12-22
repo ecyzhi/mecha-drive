@@ -98,7 +98,15 @@ uniform vec3 uGreenDark;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 float kHeight;
-${KARST_NOISE_GLSL}`,
+${KARST_NOISE_GLSL}
+// Rock pattern for one projection: streaks, strata, grain and water stains.
+vec4 kRock(vec2 sp) {
+  return vec4(
+    kFbm(vec2(sp.x * 0.035, sp.y * 0.0035)),
+    kNoise(vec2(sp.x * 0.012, sp.y * 0.11)),
+    kNoise(sp * 0.55) * 0.55 + kNoise(sp * 2.2) * 0.45,
+    kFbm(vec2(sp.x * 0.07 + 3.1, sp.y * 0.0016)));
+}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -108,14 +116,17 @@ ${KARST_NOISE_GLSL}`,
   float u = abs(n.x) > abs(n.z) ? vKPos.z : vKPos.x;
   // Walls use (horizontal, height); flat tops use the ground plane so the grass isn't striped.
   vec2 sp = n.y > 0.6 ? vKPos.xz : vec2(u, vKPos.y);
-  float streak = kFbm(vec2(sp.x * 0.035, sp.y * 0.0035));
-  float strata = kNoise(vec2(sp.x * 0.012, sp.y * 0.11));
-  float grain = kNoise(sp * 0.55) * 0.55 + kNoise(sp * 2.2) * 0.45;
+  // Walls blend the two side projections, so diagonal faces don't smear into vertical streaks.
+  float bwR = smoothstep(0.3, 0.7, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
+  vec4 rk = n.y > 0.6 ? kRock(sp) : mix(kRock(vec2(vKPos.x, vKPos.y)), kRock(vec2(vKPos.z, vKPos.y)), bwR);
+  float streak = rk.x;
+  float strata = rk.y;
+  float grain = rk.z;
   vec3 rock = mix(uRockDark, uRockLit, clamp(0.2 + 0.75 * streak, 0.0, 1.0));
   rock *= 0.82 + 0.3 * strata;
   rock *= 0.88 + 0.22 * grain;
   // Dark water stains running down from the rim.
-  float stain = smoothstep(0.5, 0.78, kFbm(vec2(sp.x * 0.07 + 3.1, sp.y * 0.0016)));
+  float stain = smoothstep(0.5, 0.78, rk.w);
   rock = mix(rock, rock * vec3(0.48, 0.5, 0.5), stain * 0.7);
   // Vegetation: summit, upward ledges, shrubs hanging below the rim, clumps on the faces.
   float topDist = vInfo.x;
@@ -128,9 +139,11 @@ ${KARST_NOISE_GLSL}`,
   float hangN = mix(kFbm(spZ * vec2(0.03, 0.018) + 3.0), kFbm(spX * vec2(0.03, 0.018) + 3.0), bw);
   float hang = smoothstep(300.0, 0.0, topDist) * smoothstep(0.28, 0.58, hangN);
   float clumpN = mix(kFbm(spZ * vec2(0.028, 0.02) + 9.0), kFbm(spX * vec2(0.028, 0.02) + 9.0), bw);
-  float clumps = smoothstep(0.49, 0.73, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
-  float cover = clamp(max(up, max(hang, clumps * 0.85)), 0.0, 1.0);
-  float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + kNoise(sp * 3.7) * 0.5;
+  float clumps = smoothstep(0.55, 0.78, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
+  float cover = clamp(max(up, max(hang, clumps * 0.7)), 0.0, 1.0);
+  // The fine octave fades as it nears pixel size, so grass doesn't dither.
+  float fwL = length(fwidth(sp * 3.7));
+  float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + mix(kNoise(sp * 3.7), 0.5, smoothstep(0.25, 0.8, fwL)) * 0.5;
   // Leaf speckle only up close: further out it is smaller than a pixel and shimmers.
   leaf = mix(0.5, leaf, 1.0 - smoothstep(200.0, 1400.0, length(vViewPosition)));
   vec3 green = mix(uGreenDark, uGreenLit, clamp(kFbm(sp * 0.02 + 1.3) * 1.2 - 0.1 + leaf * 0.25, 0.0, 1.0));
@@ -162,7 +175,7 @@ ${KARST_NOISE_GLSL}`,
   // so walls turned from the sun read as shadow instead of a flat wash.
   float skyFace = 0.5 + 0.5 * normalize(vKNorm).y;
   vec3 amb = mix(vec3(1.0, 0.8, 0.62), vec3(0.7, 0.8, 1.0), skyFace);
-  reflectedLight.indirectDiffuse *= amb * mix(0.3, 0.85, vInfo.y);
+  reflectedLight.indirectDiffuse *= amb * mix(0.38, 1.0, vInfo.y);
 }`,
       )
       .replace(
