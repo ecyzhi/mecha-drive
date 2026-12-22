@@ -260,16 +260,16 @@ export class Mech {
       mesh.castShadow = true;
       bone.add(mesh);
     };
-    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => addMat(bone, this.m.primary, parts);
+    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => addMat(bone, this.m.pearl, parts);
     // Two thin gold horns rise from the brow between the sculpt's white ones, as on the concept.
     // From the front of the helmet they clear the backpack when the head tilts back in flight.
     const horn = new THREE.ConeGeometry(0.045, 0.9, 6).translate(0, 0.45, 0);
     addMat(m.bones.head, this.m.trim, [-1, 1].map((s) => at(horn, s * 0.07, 3.15, -0.9, 0.35, 0, -s * 0.2)));
     this.addHelmetShell(m.bones.head);
-    // Each spike carries on outward from the pauldron, about 25 degrees above level, its base
-    // buried in the armour.
-    const spike = new THREE.ConeGeometry(0.17, 1.3, 4).translate(0, 0.65, 0);
-    add(m.bones.torso, [-1, 1].map((s) => at(spike, s * 1.55, 1.95, 0.2, 0.12, 0, -s * 1.13)));
+    // Each spike carries on outward from the pauldron, about 25 degrees above level and a little back, its base
+    // buried in the armour: a round horn that clears the wing blades, as on the concept.
+    const spike = new THREE.ConeGeometry(0.3, 1.5, 8).translate(0, 0.75, 0);
+    add(m.bones.torso, [-1, 1].map((s) => at(spike, s * 1.68, 2.08, 0.25, 0.2, 0, -s * 1.12)));
   }
 
 
