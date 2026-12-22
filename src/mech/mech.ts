@@ -268,11 +268,20 @@ export class Mech {
     this.addHelmetShell(m.bones.head);
     // Each spike carries on outward from the pauldron, about 25 degrees above level and a little back, its base
     // buried in the armour: a round horn that clears the wing blades, as on the concept.
-    const spike = new THREE.ConeGeometry(0.3, 1.5, 8).translate(0, 0.75, 0);
+    // The buried end is rounded, so no flat base shows above the armour from any side.
+    const spike = new THREE.LatheGeometry([[0, -0.34], [0.13, -0.29], [0.24, -0.17], [0.3, 0], [0, 1.5]].map(([x, y]) => new THREE.Vector2(x, y)), 12);
     add(m.bones.torso, [-1, 1].map((s) => at(spike, s * 1.68, 2.08, 0.25, 0.2, 0, -s * 1.12)));
-    // A gold cuff round each wrist, above the hand.
-    const cuff = new THREE.TorusGeometry(0.21, 0.06, 6, 24).rotateX(Math.PI / 2).scale(1, 1.6, 0.95);
-    [-1, 1].forEach((s, i) => addMat(m.bones.elbow[i], this.m.trim, [at(cuff, s * 1.84, -1.15, -0.42, 0, 0, 0)]));
+    // A wide white band closes the end of each forearm, gold on its inner side facing the leg.
+    const W = { y: -0.86, z: -0.42, r: 0.3, h: 0.26 };
+    const ring = (r0: number, r1: number, h: number) => [[r0, -h / 2], [r1, -h / 2], [r1 + 0.01, h / 2], [r0, h / 2], [r0, -h / 2]].map(([x, y]) => new THREE.Vector2(x, y));
+    const band = new THREE.LatheGeometry(ring(W.r - 0.05, W.r, W.h), 24);
+    // Lathe angle 0 is +z (the back) and π/2 is +x: the inner side of side s is at −s·π/2;
+    // the gold turns a little toward the back, as on the concept, and doesn't show in profile.
+    const inner = (s: number) => new THREE.LatheGeometry(ring(W.r - 0.03, W.r + 0.015, W.h * 0.55), 12, -s * (Math.PI / 2 - 0.5) - 1.1, 2.2);
+    [-1, 1].forEach((s, i) => {
+      addMat(m.bones.elbow[i], this.m.pearl, [at(band, s * 1.84, W.y, W.z, 0, 0, 0)]);
+      addMat(m.bones.elbow[i], this.m.trim, [at(inner(s), s * 1.84, W.y, W.z, 0, 0, 0)]);
+    });
   }
 
 
