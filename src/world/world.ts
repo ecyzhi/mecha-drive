@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { mulberry32 } from '../core/noise';
 import { buildIsland, scatterOnIsland, type Island, type IslandSpec } from './island';
 import { createWaterfall } from './waterfall';
-import { createCrystals, createHaloArch, createLanternSpire, createRuins } from './landmarks';
+import { createCrystals, createHaloArch, createRuins } from './landmarks';
 import { createClouds, type CloudSystem } from './clouds';
 import { createBridge } from './bridge';
-import { createDistantRanges, createPeak, type Peak } from './mountains';
-import { createPines, createTemple } from './temple';
+import { createDistantRanges, type Peak } from './mountains';
+import { createTemple } from './temple';
+import { cliffSpots, createForest, createPillar, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
 
 export interface Landmark {
   id: string;
@@ -21,6 +22,7 @@ export interface World {
   landmarks: Landmark[];
   route: THREE.CatmullRomCurve3;
   clouds: CloudSystem;
+  forest: Forest;
   start: { position: THREE.Vector3; heading: number };
   update(t: number, camera: THREE.Camera): void;
   /** Ground height below (x, z), or -Infinity over open sky. */
@@ -71,59 +73,114 @@ export function createWorld(seed = 1337): World {
   const cascadeC = addIsland({ x: -2950, y: 450, z: 560, radius: 140, depth: 230, seed: 43 });
   const shrine = addIsland({ x: 2400, y: 520, z: 1650, radius: 230, depth: 380, seed: 51, hills: 0.3 });
 
-  // --- Mountains: a temple summit and granite peaks rising from the clouds ---
+  // --- A stone forest: sheer sandstone pillars with forested summits ---
   const peaks: Peak[] = [];
-  const pinePts: THREE.Vector3[] = [];
-  const TEMPLE = { x: 0, z: -600, h: 620 };
-  const templePeak = createPeak({ x: TEMPLE.x, z: TEMPLE.z, height: TEMPLE.h, radius: 250, seed: 11, flatTop: true, satellites: 4 });
-  group.add(templePeak.group);
-  peaks.push(...templePeak.peaks);
-  pinePts.push(...templePeak.pinePoints);
-  const reservedPeaks: { x: number; z: number; r: number }[] = [{ x: TEMPLE.x, z: TEMPLE.z, r: 700 }];
-  let peakTries = 0;
-  while (reservedPeaks.length < 15 && peakTries < 1500) {
-    peakTries++;
-    const a = rand() * Math.PI * 2;
-    const d = 1400 + Math.sqrt(rand()) * 7000;
-    const x = Math.cos(a) * d;
-    const z = Math.sin(a) * d;
-    const r = 110 + rand() * 170;
-    if (reservedPeaks.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r * 2.4 + 200)) continue;
-    if (islands.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + r * 2.2 + 150)) continue;
-    if (routeSamples.some((p) => Math.hypot(p.x - x, p.z - z) < r * 2.3 + 220)) continue;
-    reservedPeaks.push({ x, z, r: r * 2 });
-    const pk = createPeak({ x, z, height: 450 + rand() * 1000, radius: r, seed: 200 + reservedPeaks.length * 7, satellites: 2 + Math.floor(rand() * 3) });
-    group.add(pk.group);
-    peaks.push(...pk.peaks);
-    pinePts.push(...pk.pinePoints);
-  }
-  group.add(createPines(pinePts, 17));
-  group.add(createDistantRanges());
-
-  const temple = createTemple();
-  temple.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
-  temple.rotation.y = Math.PI; // faces the start (south)
-  group.add(temple);
-
-  // --- A chain of small islands east of the temple, linked to it by stone bridges ---
-  const satellitesClear = (x: number, z: number, r: number) =>
-    peaks.every((pk) => Math.hypot(pk.x - x, pk.z - z) > pk.radius * 0.85 + r + 30);
-  const placeNear = (x: number, z: number, r: number) => {
-    // Swing the spot around the temple until it clears the temple's satellite pillars.
-    let a = Math.atan2(z - TEMPLE.z, x - TEMPLE.x);
-    const d = Math.hypot(x - TEMPLE.x, z - TEMPLE.z);
-    for (let i = 0; i < 24 && !satellitesClear(TEMPLE.x + Math.cos(a) * d, TEMPLE.z + Math.sin(a) * d, r); i++) a += 0.12;
-    return { x: TEMPLE.x + Math.cos(a) * d, z: TEMPLE.z + Math.sin(a) * d };
+  const pillars: Pillar[] = [];
+  const addPillar = (spec: PillarSpec) => {
+    const p = createPillar(spec);
+    pillars.push(p);
+    peaks.push(p.peak);
+    group.add(p.mesh);
+    return p;
   };
-  const bridgeIslands: Island[] = [];
-  for (const [bx, by, bz, br, seed] of [
-    [430, 525, -520, 110, 61],
-    [560, 445, -210, 95, 62],
-    [390, 385, 70, 85, 63],
-  ] as const) {
-    const pos = placeNear(bx, bz, br);
-    bridgeIslands.push(addIsland({ x: pos.x, y: by, z: pos.z, radius: br, depth: br * 1.8, seed, hills: 0.4 }));
+  const TEMPLE = { x: 0, z: -600, h: 620 };
+  const templePillar = addPillar({ x: TEMPLE.x, z: TEMPLE.z, top: TEMPLE.h, radius: 235, seed: 11, flat: true });
+  // Bridged summits east of the temple, stepping down toward the start.
+  const bridgePillars = (
+    [
+      [440, 560, -560, 95, 61],
+      [610, 500, -250, 85, 62],
+      [450, 430, 60, 80, 63],
+    ] as const
+  ).map(([x, top, z, radius, s]) => addPillar({ x, z, top, radius, seed: s, lean: 0.08 }));
+  // The temple's massif: tall neighbours to the west and north, low ones in front.
+  const massif: [number, number, number, number][] = [
+    [-430, -720, 820, 150],
+    [-300, -1080, 980, 120],
+    [-700, -420, 560, 110],
+    [180, -1050, 760, 130],
+    [560, -980, 900, 110],
+    [-520, -60, 420, 90],
+    [880, -620, 680, 120],
+  ];
+  massif.forEach(([x, z, top, radius], i) => addPillar({ x, z, top, radius, seed: 70 + i, lean: (rand() - 0.5) * 0.3 }));
+
+  const reservedPeaks: { x: number; z: number; r: number }[] = pillars.map((p) => ({ x: p.spec.x, z: p.spec.z, r: p.spec.radius * 1.2 }));
+  const fits = (x: number, z: number, r: number, top: number) => {
+    if (reservedPeaks.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 25)) return null;
+    if (islands.some((o) => Math.hypot(o.x - x, o.z - z) < o.radius + r + 140)) return null;
+    // Under the tour route a pillar must stay low enough to fly over.
+    let cap = top;
+    for (const p of routeSamples) {
+      if (Math.hypot(p.x - x, p.z - z) < r * 1.25 + 170) cap = Math.min(cap, p.y - 150);
+    }
+    return cap > 330 ? cap : null;
+  };
+  let clusters = 0;
+  let tries = 0;
+  while (clusters < 30 && tries < 3000) {
+    tries++;
+    const a = rand() * Math.PI * 2;
+    const d = 900 + Math.sqrt(rand()) * 7600;
+    const cx = Math.cos(a) * d;
+    const cz = Math.sin(a) * d;
+    const n = 3 + Math.floor(rand() * 7);
+    const base = 420 + rand() * 600;
+    let made = 0;
+    for (let k = 0; k < n * 3 && made < n; k++) {
+      const r = 45 + Math.pow(rand(), 1.5) * 170;
+      const ang = rand() * Math.PI * 2;
+      const dist = made === 0 ? 0 : 120 + rand() * 380;
+      const x = cx + Math.cos(ang) * dist;
+      const z = cz + Math.sin(ang) * dist;
+      const want = base + (rand() - 0.4) * 420;
+      const top = fits(x, z, r, want);
+      if (top === null) continue;
+      reservedPeaks.push({ x, z, r });
+      addPillar({ x, z, top, radius: r, seed: 300 + pillars.length * 7, lean: (rand() - 0.5) * 0.35 });
+      made++;
+    }
+    if (made) clusters++;
   }
+  group.add(createDistantRanges());
+  // Far stone forests beyond the flight boundary, fading into the haze.
+  {
+    const far = mulberry32(4242);
+    for (let i = 0; i < 110; i++) {
+      const a = far() * Math.PI * 2;
+      const d = 9800 + far() * 6500;
+      const r = 140 + far() * 360;
+      const p = createPillar({ x: Math.cos(a) * d, z: Math.sin(a) * d, top: 500 + far() * 1300, radius: r, seed: 900 + i, lean: (far() - 0.5) * 0.4, detail: 0.5 });
+      p.mesh.castShadow = false;
+      p.mesh.receiveShadow = false;
+      group.add(p.mesh);
+    }
+  }
+
+  // The temple sits on the summit's south rim, its front wall dropping down the cliff.
+  const templeFront = templePillar.rimRadius(Math.PI / 2) * 1.1;
+  const templeScale = 1.6;
+  const temple = createTemple(templeFront / templeScale);
+  temple.group.scale.setScalar(templeScale);
+  temple.group.position.set(TEMPLE.x, TEMPLE.h, TEMPLE.z);
+  temple.group.rotation.y = Math.PI; // faces the start (south)
+  group.add(temple.group);
+  // Temple-local (x, z) maps to world (-x, -z) around the summit centre.
+  const templeTrees = temple.trees.map((t) => new THREE.Vector3(TEMPLE.x - t.x * templeScale, TEMPLE.h + t.y * templeScale, TEMPLE.z - t.z * templeScale));
+
+  // --- Stone footbridges from the temple across the bridged summits ---
+  const asIsland = (p: Pillar): Island => ({
+    x: p.spec.x,
+    y: p.spec.top,
+    z: p.spec.z,
+    radius: p.spec.radius,
+    depth: p.spec.top,
+    seed: p.spec.seed,
+    mesh: p.mesh,
+    heightAt: p.topAt,
+    rimRadius: p.rimRadius,
+  });
+  const bridgeIslands = bridgePillars.map(asIsland);
   const rimPoint = (isl: Island, toward: THREE.Vector3) => {
     const a = Math.atan2(toward.z - isl.z, toward.x - isl.x);
     const rr = isl.rimRadius((a + Math.PI * 2) % (Math.PI * 2)) * 0.82;
@@ -132,13 +189,9 @@ export function createWorld(seed = 1337): World {
     const h = isl.heightAt(x, z);
     return new THREE.Vector3(x, (h > -Infinity ? h : isl.y) + 0.3, z);
   };
-  const templeTop = new THREE.Vector3(TEMPLE.x, TEMPLE.h, TEMPLE.z);
   {
     const first = bridgeIslands[0];
-    const dir = new THREE.Vector3(first.x - TEMPLE.x, 0, first.z - TEMPLE.z).normalize();
-    const edge = templePeak.peaks[0].radiusAt(TEMPLE.h - 2) * 0.95;
-    const templeEnd = templeTop.clone().addScaledVector(dir, edge);
-    group.add(createBridge(templeEnd, rimPoint(first, templeEnd)));
+    group.add(createBridge(rimPoint(asIsland(templePillar), new THREE.Vector3(first.x, 0, first.z)), rimPoint(first, new THREE.Vector3(TEMPLE.x, 0, TEMPLE.z))));
   }
   for (let i = 0; i + 1 < bridgeIslands.length; i++) {
     const a = bridgeIslands[i];
@@ -151,7 +204,7 @@ export function createWorld(seed = 1337): World {
   const reserved = [...islands.map((i) => ({ x: i.x, z: i.z, r: i.radius })), ...reservedPeaks];
   let placed = 0;
   let attempts = 0;
-  while (placed < 24 && attempts < 2000) {
+  while (placed < 12 && attempts < 2000) {
     attempts++;
     const a = rand() * Math.PI * 2;
     const d = 900 + Math.sqrt(rand()) * 6500;
@@ -170,11 +223,6 @@ export function createWorld(seed = 1337): World {
   }
 
   // --- Landmarks ---
-  const spire = createLanternSpire();
-  spire.scale.setScalar(0.32);
-  spire.position.set(TEMPLE.x + 46, TEMPLE.h + 0.5, TEMPLE.z + 40);
-  group.add(spire);
-
   const arch = createHaloArch(260);
   const archPos = new THREE.Vector3(-2400, 560, -2600);
   arch.position.copy(archPos);
@@ -200,53 +248,28 @@ export function createWorld(seed = 1337): World {
   const floating = createCrystals(floatingCrystalPts, 79, 0.6);
   group.add(floating);
 
-  // --- Trees ---
-  const treePts: { p: THREE.Vector3; kind: number; s: number }[] = [];
+  // --- Forests on every summit and island top ---
+  const spots: TreeSpot[] = [];
+  const addSpots = (pts: THREE.Vector3[], big = 1) => {
+    for (const p of pts) spots.push({ p, s: (0.7 + Math.pow(rand(), 1.4) * 1.3) * big, conifer: rand() < 0.55 });
+  };
+  const templeClear = (x: number, z: number) => {
+    const dx = x - TEMPLE.x;
+    const dz = z - TEMPLE.z;
+    return Math.abs(dx) < 88 * templeScale && dz > (-temple.depth - 8) * templeScale;
+  };
+  for (const p of pillars) {
+    addSpots(scatterOnPillar(p, 8, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
+    addSpots(cliffSpots(p, p.spec.seed * 17 + 3).filter((_, i) => i % 3 === 0), 0.75);
+  }
   for (const isl of islands) {
     if (isl === crystal) continue;
-    const count = Math.round((isl.radius * isl.radius) / 1500);
-    const pts = scatterOnIsland(isl, count, 0.88, isl.seed * 13);
-    for (const p of pts) {
-      const dc = Math.hypot(p.x - isl.x, p.z - isl.z);
-      if (isl === shrine && dc < 150) continue;
-      treePts.push({ p, kind: rand() < 0.55 ? 0 : 1, s: 0.7 + rand() * 0.9 });
-    }
+    const pts = scatterOnIsland(isl, Math.round((isl.radius * isl.radius) / 140), 0.92, isl.seed * 13);
+    addSpots(isl === shrine ? pts.filter((pt) => Math.hypot(pt.x - isl.x, pt.z - isl.z) > 150) : pts);
   }
-  const conifer = new THREE.ConeGeometry(7, 26, 6).translate(0, 18, 0);
-  const round = new THREE.IcosahedronGeometry(11, 0).translate(0, 18, 0);
-  const trunk = new THREE.CylinderGeometry(1.6, 2.2, 10, 5).translate(0, 5, 0);
-  const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#5b4636', roughness: 1, flatShading: true });
-  const cones = treePts.filter((t) => t.kind === 0);
-  const rounds = treePts.filter((t) => t.kind === 1);
-  const coneMesh = new THREE.InstancedMesh(conifer, leafMat, cones.length);
-  const roundMesh = new THREE.InstancedMesh(round, leafMat, rounds.length);
-  const trunkMesh = new THREE.InstancedMesh(trunk, trunkMat, treePts.length);
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const c = new THREE.Color();
-  const sc = new THREE.Vector3();
-  const fill = (mesh: THREE.InstancedMesh, list: typeof treePts, hueA: string, hueB: string) => {
-    list.forEach((t, i) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI * 2);
-      sc.set(t.s, t.s * (0.85 + rand() * 0.5), t.s);
-      m.compose(t.p, q, sc);
-      mesh.setMatrixAt(i, m);
-      c.set(hueA).lerp(new THREE.Color(hueB), rand());
-      mesh.setColorAt(i, c);
-    });
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  };
-  fill(coneMesh, cones, '#2f5a3a', '#4e7a3e');
-  fill(roundMesh, rounds, '#6f9a45', '#b5a24a');
-  treePts.forEach((t, i) => {
-    m.compose(t.p, q.identity(), sc.set(t.s, t.s, t.s));
-    trunkMesh.setMatrixAt(i, m);
-  });
-  trunkMesh.castShadow = true;
-  group.add(trunkMesh);
+  for (const p of templeTrees) spots.push({ p, s: 0.8 + rand() * 0.3, conifer: false });
+  const forest = createForest(spots, 909);
+  group.add(forest.group);
 
   // --- Waterfalls pouring into the cloud sea ---
   const addFalls = (isl: Island, angles: number[], width: number) => {
@@ -265,35 +288,11 @@ export function createWorld(seed = 1337): World {
   addFalls(cascadeB, [2.0], 34);
   addFalls(cascadeC, [0.9], 24);
   addFalls(archWest, [5.5], 30);
-  addFalls(bridgeIslands[0], [0.6], 22);
   addFalls(bridgeIslands[1], [0.2], 20);
-  addFalls(bridgeIslands[2], [1.2], 18);
   islands
     .filter((i) => i.radius > 150 && i.seed >= 100)
     .slice(0, 6)
     .forEach((i) => addFalls(i, [rand() * Math.PI * 2], i.radius * 0.18));
-
-  // --- Floating rocks for parallax ---
-  const rockGeo = new THREE.IcosahedronGeometry(1, 0);
-  const rockMat = new THREE.MeshStandardMaterial({ color: '#8b7b6c', roughness: 1, flatShading: true });
-  const rockCount = 260;
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
-  const e = new THREE.Euler();
-  for (let i = 0; i < rockCount; i++) {
-    const host = islands[Math.floor(rand() * islands.length)];
-    const a = rand() * Math.PI * 2;
-    const d = host.radius * (1.15 + rand() * 1.2);
-    const s = 4 + Math.pow(rand(), 2) * 30;
-    e.set(rand() * 3, rand() * 3, rand() * 3);
-    m.compose(
-      new THREE.Vector3(host.x + Math.cos(a) * d, host.y - host.depth * rand() * 0.6 + 40, host.z + Math.sin(a) * d),
-      q.setFromEuler(e),
-      sc.set(s, s * (0.6 + rand() * 0.6), s),
-    );
-    rocks.setMatrixAt(i, m);
-  }
-  rocks.castShadow = true;
-  group.add(rocks);
 
   // --- Cloud puffs ---
   const puffs: THREE.Vector4[] = [];
@@ -326,7 +325,7 @@ export function createWorld(seed = 1337): World {
   group.add(clouds.group);
 
   const landmarks: Landmark[] = [
-    { id: 'spire', name: 'Cloud Temple', position: new THREE.Vector3(TEMPLE.x, TEMPLE.h + 60, TEMPLE.z) },
+    { id: 'spire', name: 'Cloud Temple', position: new THREE.Vector3(TEMPLE.x, TEMPLE.h + 60, TEMPLE.z + templeFront - 90) },
     { id: 'arch', name: 'Halo Arch', position: archPos.clone() },
     { id: 'crystal', name: 'Crystal Shelf', position: new THREE.Vector3(crystal.x, crystal.y + 80, crystal.z) },
     { id: 'cascade', name: 'Cascade Steps', position: new THREE.Vector3(cascadeB.x, cascadeB.y + 60, cascadeB.z) },
@@ -342,12 +341,14 @@ export function createWorld(seed = 1337): World {
     landmarks,
     route,
     clouds,
+    forest,
     start,
     update(t, camera) {
       altar.rotation.y = t * 0.6;
       altar.position.y = 40 + Math.sin(t * 1.3) * 4;
       floating.position.y = Math.sin(t * 0.4) * 6;
       clouds.update(camera);
+      forest.update(camera);
     },
     groundAt(x, z) {
       let best = -Infinity;

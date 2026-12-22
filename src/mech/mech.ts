@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
 import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadMechModel, loadWingModel, type MechModel, type WingModel } from './mechModel';
+import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
   id: string;
@@ -14,7 +15,7 @@ export interface Paint {
 }
 
 export const PAINTS: Paint[] = [
-  { id: 'seraph', name: 'Seraph', primary: '#e8ebf0', secondary: '#22315c', trim: '#cfa14e', glow: '#5fe8ff', trail: '#7fd6ff' },
+  { id: 'seraph', name: 'Seraph', primary: '#c8ccd1', secondary: '#1e2a58', trim: '#c9a052', glow: '#22d8f0', trail: '#7fd6ff' },
   { id: 'ronin', name: 'Verdant Ronin', primary: '#e8ebe7', secondary: '#3f6b84', trim: '#e2782c', glow: '#62ff8f', trail: '#7dffa8' },
   { id: 'ivory', name: 'Ivory Lancer', primary: '#efe9dd', secondary: '#9e2229', trim: '#d6a54e', glow: '#4fd8ff', trail: '#ff5a48' },
   { id: 'midnight', name: 'Midnight Gold', primary: '#2a3144', secondary: '#151a26', trim: '#e2b45a', glow: '#ffae4a', trail: '#ffc46a' },
@@ -30,29 +31,44 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'secondary' | 'trim' | 'frame' | 'glow' | 'flame';
+type MatKey = 'primary' | 'secondary' | 'wing' | 'trim' | 'frame' | 'metal' | 'glow' | 'flame' | 'field';
 type P2 = [number, number];
-type V3 = [number, number, number];
 
 interface PlateShape {
   /** Bend the plate so its edges sweep back along +z: curve * (offset from centre)^2. */
   curve?: number;
-  /** Bend across the outline's y axis instead of x. */
-  curveAxis?: 'x' | 'y';
   /** Shrink both faces toward the centre so the edges slope like sculpted armour. */
   pillow?: number;
-  /** Tessellate more coarsely (for hidden backing plates). */
-  coarse?: boolean;
 }
 
+interface Flame {
+  mesh: THREE.Mesh;
+  exit: THREE.Vector3;
+  size: number;
+}
+
+interface Blade {
+  pivot: THREE.Group;
+  /** Turns the blade about its length: angled to show its face when folded, flat in flight. */
+  twist: THREE.Group;
+  folded: number;
+  open: number;
+  /** The coded blade, hidden once the sculpted one loads. */
+  coded: THREE.Group;
+  length: number;
+}
+
+const lerp = THREE.MathUtils.lerp;
+
 /**
- * Adds armour detail to a lit material in its own shader: staggered panel seams
- * projected on each part's dominant axis, slight per-panel tint, and rougher seams.
+ * Patch a material with thin, staggered panel seams in object space, so broad armour reads
+ * as plating instead of smooth plastic. size is the panel width in metres.
  */
-function addPanelDetail(mat: THREE.MeshStandardMaterial, size: number, seam = 0.6) {
+function addPanelSeams(mat: THREE.MeshStandardMaterial, size: number, seam: number, aspect = 0.7) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uPanel = { value: size };
     sh.uniforms.uSeam = { value: seam };
+    sh.uniforms.uAspect = { value: aspect };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vObjPos;\nvarying vec3 vObjN;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvObjPos = position;\nvObjN = normal;');
@@ -64,6 +80,7 @@ varying vec3 vObjPos;
 varying vec3 vObjN;
 uniform float uPanel;
 uniform float uSeam;
+uniform float uAspect;
 float panelHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`,
       )
       .replace(
@@ -71,92 +88,194 @@ float panelHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 4375
         `#include <color_fragment>
   vec3 an = abs(normalize(vObjN));
   vec2 pc = an.x > an.y && an.x > an.z ? vObjPos.zy : (an.y > an.z ? vObjPos.xz : vObjPos.xy);
-  vec2 g = pc / vec2(uPanel, uPanel * 0.62);
-  g.x += panelHash(vec2(floor(g.y), 3.0)) * 0.9; // stagger rows like plating
-  vec2 cell = floor(g);
+  vec2 g = pc / vec2(uPanel * uAspect, uPanel);
+  g.x += panelHash(vec2(floor(g.y), 3.0)) * 0.9;
   vec2 f = abs(fract(g) - 0.5);
   vec2 fw = fwidth(g);
   float edge = 0.5 - max(f.x, f.y);
   float aa = max(fw.x, fw.y);
-  float panelLine = (1.0 - smoothstep(0.008, 0.008 + aa * 1.2, edge)) * (1.0 - smoothstep(0.08, 0.25, aa));
-  diffuseColor.rgb *= (0.985 + 0.03 * panelHash(cell)) * (1.0 - panelLine * uSeam);`,
+  float panelLine = (1.0 - smoothstep(0.006, 0.006 + aa * 1.2, edge)) * (1.0 - smoothstep(0.08, 0.25, aa));
+  diffuseColor.rgb *= 1.0 - panelLine * uSeam;`,
       )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-  roughnessFactor = mix(roughnessFactor, 0.85, panelLine);`,
-      );
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.85, panelLine);');
   };
 }
 
-const lerp = THREE.MathUtils.lerp;
-
-interface Flame {
-  mesh: THREE.Mesh;
-  exit: THREE.Vector3;
-  size: number;
-}
-
-interface Feather {
-  pivot: THREE.Group;
-  folded: number;
-  open: number;
-}
+/**
+ * Standing height from the soles to the top of the helmet is 10 m. Parts are laid out in
+ * "ground" heights (0 at the soles) and placed in the body frame with Y(): when landed the
+ * body rises by LIFT so the soles touch the ground.
+ */
+const LIFT = 6.35;
+const Y = (g: number) => g - LIFT;
 
 /**
- * A slim winged mech modelled in code. Faces -Z with +Y up when standing; in flight
- * the body leans forward so its back (+Z) faces the sky and the wings spread flat.
+ * A tall, slim winged mech modelled in code from smooth lofted armour. Faces −Z with +Y up
+ * when standing; in flight the body leans forward so its back (+Z) faces the sky and the
+ * two blade wings on each side spread flat.
  */
 export class Mech {
   readonly root = new THREE.Group();
   readonly body = new THREE.Group();
   readonly trailAnchors: THREE.Object3D[] = [];
   private readonly m: Record<MatKey, THREE.Material>;
-  private readonly nozzleMat = new THREE.MeshStandardMaterial({ color: '#3a3026', metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide });
+  private readonly nozzleMat = new THREE.MeshStandardMaterial({ color: '#2a2e38', metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide });
   private readonly flames: Flame[] = [];
-  private readonly wings: { pivot: THREE.Group; side: number; feathers: Feather[] }[] = [];
-  private readonly legs: { hip: THREE.Group; knee: THREE.Group; side: number }[] = [];
+  private readonly wings: { sweep: THREE.Group; pivot: THREE.Group; side: number; blades: Blade[] }[] = [];
+  private readonly legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; side: number }[] = [];
   private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
+  private readonly head = new THREE.Group();
+  /** The coded body, shown until the sculpted model has loaded (and if it fails to). */
+  private readonly shell = new THREE.Group();
+  /** Thrusters sit on the back; moved out onto the sculpted backpack once it loads. */
+  private readonly thrusters = new THREE.Group();
+  /** Navy housings the wings hinge from; kept with the sculpted body, moved onto its backpack. */
+  private readonly wingRoots = new THREE.Group();
   private readonly light: THREE.PointLight;
+  private model?: MechModel;
+  private paint?: Paint;
+  /** Resolves once the sculpted body is in place (or has failed and the coded one stays). */
+  readonly ready: Promise<void>;
+  private wingModel?: WingModel;
   private spread = 1;
   private t = 0;
 
   constructor() {
-    const primary = new THREE.MeshPhysicalMaterial({
-      color: '#e8ebf0',
-      roughness: 0.3,
-      metalness: 0.1,
-      clearcoat: 1,
-      clearcoatRoughness: 0.1,
-      iridescence: 0.2,
-      iridescenceIOR: 1.3,
-    });
-    const secondary = new THREE.MeshPhysicalMaterial({ color: '#22315c', roughness: 0.34, metalness: 0.4, clearcoat: 1, clearcoatRoughness: 0.14 });
-    addPanelDetail(primary, 1.6, 0.4);
-    addPanelDetail(secondary, 1.3, 0.35);
     this.m = {
-      primary,
-      secondary,
-      trim: new THREE.MeshStandardMaterial({ color: '#cfa14e', metalness: 1, roughness: 0.24 }),
-      frame: new THREE.MeshStandardMaterial({ color: '#262a33', metalness: 0.8, roughness: 0.4 }),
-      glow: new THREE.MeshStandardMaterial({ color: '#5fe8ff', emissive: '#5fe8ff', emissiveIntensity: 2.6 }),
-      flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }),
+      // Glossy pearl white with a soft clearcoat; kept low so backlit sun glints don't bloom.
+      primary: new THREE.MeshPhysicalMaterial({ color: '#c8ccd1', roughness: 0.3, metalness: 0.05, clearcoat: 0.1, clearcoatRoughness: 0.4 }),
+      secondary: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
+      // The wing blades share the navy but stay clean, without panel seams.
+      wing: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
+      trim: new THREE.MeshStandardMaterial({ color: '#c9a052', metalness: 0.85, roughness: 0.38 }),
+      frame: new THREE.MeshStandardMaterial({ color: '#2b2e35', metalness: 0.55, roughness: 0.45 }),
+      metal: new THREE.MeshStandardMaterial({ color: '#8d939c', metalness: 0.85, roughness: 0.35 }),
+      glow: new THREE.MeshStandardMaterial({ color: '#04556a', emissive: '#00c4ec', emissiveIntensity: 0.55, roughness: 0.6 }),
+      flame: new THREE.MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false }),
+      field: new THREE.MeshBasicMaterial({
+        color: '#4fe6ff',
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.8,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
     };
+    addPanelSeams(this.m.primary as THREE.MeshStandardMaterial, 1.1, 0.18);
+    addPanelSeams(this.m.secondary as THREE.MeshStandardMaterial, 1.0, 0.15);
     this.build();
     this.light = new THREE.PointLight('#7fd8ff', 30, 40, 2);
     this.light.position.set(0, 1.5, 3);
     this.root.add(this.light);
+    const base = import.meta.env.BASE_URL;
+    this.ready = Promise.all([
+      loadMechModel(`${base}mech/mech.glb`, 10, LIFT)
+        .then((m) => this.useModel(m))
+        .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e)),
+      loadWingModel(`${base}mech/wings.glb`)
+        .then((w) => this.useWings(w))
+        .catch((e) => console.warn('Sculpted wings failed to load; keeping the coded ones.', e)),
+    ]).then(() => undefined);
+  }
+
+  /** Swap the coded body for the sculpted one; wings and thrusters stay coded. */
+  private useModel(m: MechModel) {
+    this.model = m;
+    this.body.add(m.mesh);
+    this.shell.visible = false;
+    // Out onto the backpack, which stands further back than the coded one.
+    this.thrusters.position.set(0, -0.2, 0.32);
+    for (const w of this.wings) {
+      // Hinge lower and further back, behind the sculpted backpack, so the blades clear it.
+      const mount = w.sweep.parent!;
+      mount.position.y = Y(8.35);
+      mount.position.z = 1.3;
+    }
+    // The sculpted backpack carries the wing roots, so the coded housings go.
+    this.wingRoots.visible = false;
+    if (this.paint) this.setPaint(this.paint);
+  }
+
+  /** Swap each coded blade for the sculpted one, scaled to the blade's length. */
+  private useWings(w: WingModel) {
+    this.wingModel = w;
+    for (const wing of this.wings)
+      for (const b of wing.blades) {
+        b.coded.visible = false;
+        const m = new THREE.Mesh(w.geometry, w.material);
+        m.scale.set(b.length, b.length * 0.85, b.length);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        b.twist.add(m);
+      }
+    if (this.paint) this.setPaint(this.paint);
   }
 
   /* ----------------------------- helpers ----------------------------- */
 
-  private box(w: number, h: number, d: number, mat: MatKey, r = 0.12) {
-    const geo = new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.2, h / 2.2, d / 2.2));
-    return new THREE.Mesh(geo, this.m[mat]);
+  /** A smooth part lofted through sections (running up +y), in the given material. */
+  private loft(sections: Section[], mat: MatKey, o: LoftOpts = {}) {
+    return new THREE.Mesh(loftGeometry(sections, o), this.m[mat]);
+  }
+
+  /** A curved armour plate (sections with a0/a1 arcs, see plateGeometry). */
+  private armour(sections: Section[], mat: MatKey = 'primary', thick = 0.07, radial = 20) {
+    return new THREE.Mesh(plateGeometry(sections, { thick, radial }), this.m[mat]);
+  }
+
+  /** Hard-edged shading: creases the normals wherever faces meet at more than `angle` radians. */
+  private facet<T extends THREE.Mesh>(m: T, angle = 0.4): T {
+    m.geometry = toCreasedNormals(m.geometry, angle);
+    return m;
+  }
+
+  /** An armour plate split into separate panels at the given heights, with small gaps between. */
+  private armourCut(sections: Section[], cuts: number[], mat: MatKey = 'primary', thick = 0.07, gap = 0.06) {
+    const g = new THREE.Group();
+    const ys = [sections[0].y, ...cuts, sections[sections.length - 1].y];
+    for (let i = 0; i < ys.length - 1; i++) {
+      const y0 = ys[i] + (i > 0 ? gap / 2 : 0);
+      const y1 = ys[i + 1] - (i < ys.length - 2 ? gap / 2 : 0);
+      const mid = sections.filter((p) => p.y > y0 + 0.03 && p.y < y1 - 0.03);
+      const sub = [sectionAtY(sections, y0), ...mid, sectionAtY(sections, y1)];
+      g.add(new THREE.Mesh(plateGeometry(sub, { thick }), this.m[mat]));
+    }
+    return g;
+  }
+
+  /** A thin band hugging a lofted part between section parameters u0 and u1. */
+  private band(sections: Section[], u0: number, u1: number, grow = 0.02, mat: MatKey = 'trim') {
+    return new THREE.Mesh(bandGeometry(sections, u0, u1, grow), this.m[mat]);
+  }
+
+  /**
+   * A trim line laid on a lofted part's front (side −1) or back (+1) surface through
+   * (y, x) points, as thin boxes standing just proud of the surface.
+   */
+  private surfaceLine(parent: THREE.Object3D, sections: Section[], pts: P2[], side: 1 | -1, w = 0.035, mat: MatKey = 'trim') {
+    // Densify so the line follows the surface instead of cutting chords through bulges.
+    const dense: P2[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [y0, x0] = pts[i];
+      const [y1, x1] = pts[i + 1];
+      const n = Math.max(1, Math.ceil(Math.hypot(y1 - y0, x1 - x0) / 0.15));
+      for (let j = 0; j < n; j++) dense.push([lerp(y0, y1, j / n), lerp(x0, x1, j / n)]);
+    }
+    dense.push(pts[pts.length - 1]);
+    const p = dense.map(([y, x]) => new THREE.Vector3(x, y, surfaceZ(sections, y, x, side) + side * 0.012));
+    for (let i = 0; i < p.length - 1; i++) {
+      const a = p[i];
+      const b = p[i + 1];
+      const box = new THREE.Mesh(new THREE.BoxGeometry(w, w * 0.6, a.distanceTo(b) + w * 0.5), this.m[mat]);
+      box.position.copy(a).lerp(b, 0.5);
+      box.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.clone().sub(a).normalize());
+      parent.add(box);
+    }
   }
 
   /** An armour plate from a 2D outline (x right, y up), extruded along z and centred, optionally sculpted. */
-  private plate(pts: P2[], depth: number, mat: MatKey, bevel = 0.05, shape: PlateShape = {}) {
+  private plate(pts: P2[], depth: number, mat: MatKey, bevel = 0.03, shape: PlateShape = {}) {
     const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
     let geo: THREE.BufferGeometry = new THREE.ExtrudeGeometry(s, {
       depth,
@@ -182,11 +301,9 @@ export class Mech {
       minY = Math.min(minY, y);
       maxY = Math.max(maxY, y);
     }
-    // Subdivide so the faces can bend, then sculpt.
     const span = Math.max(maxX - minX, maxY - minY);
     const minor = Math.min(maxX - minX, maxY - minY);
-    const edge = Math.max(0.28, Math.min(span / 5, minor / 1.6)) * (shape.coarse ? 2.2 : 1);
-    geo = new TessellateModifier(edge, 6).modify(geo);
+    geo = new TessellateModifier(Math.max(0.2, Math.min(span / 5, minor / 1.6)), 6).modify(geo);
     const cx = (minX + maxX) / 2;
     const cy = (minY + maxY) / 2;
     const half = depth / 2 + bevel;
@@ -198,8 +315,7 @@ export class Mech {
       const k = 1 - pillow * Math.min(1, (z / half) ** 2);
       x = cx + (x - cx) * k;
       y = cy + (y - cy) * k;
-      const off = shape.curveAxis === 'y' ? y - cy : x - cx;
-      z += curve * off * off;
+      z += curve * (x - cx) * (x - cx);
       pos.setXYZ(i, x, y, z);
     }
     geo.deleteAttribute('normal');
@@ -213,13 +329,10 @@ export class Mech {
     return new THREE.Mesh(geo, this.m[mat]);
   }
 
-  /**
-   * A plate with a thinner, slightly larger plate through its middle in another material,
-   * so a narrow border (gold by default) shows around the edge from either side.
-   */
-  private rimmed(pts: P2[], depth: number, mat: MatKey, shape: PlateShape = {}, rim = 0.05, rimMat: MatKey = 'trim') {
+  /** A plate with a thinner, slightly larger plate through its middle, so a border shows around it. */
+  private rimmed(pts: P2[], depth: number, mat: MatKey, shape: PlateShape = {}, rim = 0.04, rimMat: MatKey = 'trim') {
     const g = new THREE.Group();
-    g.add(this.plate(pts, depth, mat, 0.04, shape));
+    g.add(this.plate(pts, depth, mat, 0.03, shape));
     const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length;
     const cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
     const grown = pts.map(([x, y]): P2 => {
@@ -228,7 +341,7 @@ export class Mech {
       const l = Math.hypot(dx, dy) || 1;
       return [x + (dx / l) * rim, y + (dy / l) * rim];
     });
-    g.add(this.plate(grown, depth * 0.35, rimMat, 0.015, { ...shape, pillow: 0, coarse: true }));
+    g.add(this.plate(grown, depth * 0.35, rimMat, 0.012, { ...shape, pillow: 0 }));
     return g;
   }
 
@@ -238,25 +351,16 @@ export class Mech {
     return o;
   }
 
-  /** Mirror a part for the left side (s = -1). */
-  private mirror<T extends THREE.Object3D>(o: T, s: number): T {
-    o.scale.x *= s;
-    return o;
+  /** A group mirrored to side s; build inside it as if for the right (+x) side. */
+  private mirror(parent: THREE.Object3D, s: number) {
+    const g = new THREE.Group();
+    g.scale.x = s;
+    parent.add(g);
+    return g;
   }
 
-  /** A thin glowing strip from a to b (parent-local coordinates). */
-  private strip(parent: THREE.Object3D, a: V3, b: V3, w = 0.06) {
-    const va = new THREE.Vector3(...a);
-    const vb = new THREE.Vector3(...b);
-    const s = new THREE.Mesh(new THREE.BoxGeometry(w, w, va.distanceTo(vb)), this.m.glow);
-    s.position.copy(va).lerp(vb, 0.5);
-    s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), vb.clone().sub(va).normalize());
-    parent.add(s);
-    return s;
-  }
-
-  /** A turned part from a (radius, height) profile, e.g. nozzles. */
-  private lathe(profile: P2[], mat: MatKey | THREE.Material, segments = 20) {
+  /** A turned part from a (radius, height) profile, e.g. nozzles and rings. */
+  private lathe(profile: P2[], mat: MatKey | THREE.Material, segments = 28) {
     const geo = new THREE.LatheGeometry(
       profile.map(([r, y]) => new THREE.Vector2(r, y)),
       segments,
@@ -264,19 +368,61 @@ export class Mech {
     return new THREE.Mesh(geo, typeof mat === 'string' ? this.m[mat] : mat);
   }
 
-  /** A thruster bell opening toward -y with a glowing throat and a flame. */
+  /** A joint: a dark cylinder along x with metal rims, as seen at the knees and elbows. */
+  private joint(r: number, len: number) {
+    const g = new THREE.Group();
+    g.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 28), this.m.frame), 0, 0, 0, 0, 0, Math.PI / 2));
+    for (const s of [-1, 1]) {
+      g.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(r * 0.62, r * 0.12, 10, 28), this.m.metal), (s * len) / 2, 0, 0, 0, Math.PI / 2, 0));
+    }
+    return g;
+  }
+
+  /** A thruster bell opening toward −y with a glowing throat and a flame. */
   private thruster(parent: THREE.Object3D, x: number, y: number, z: number, size: number, flameSize: number) {
     const g = new THREE.Group();
     g.position.set(x, y, z);
     g.scale.setScalar(size);
     parent.add(g);
     g.add(this.lathe([[0.26, 0.32], [0.3, 0.12], [0.4, -0.12], [0.5, -0.32]], this.nozzleMat));
-    g.add(this.lathe([[0.31, 0.42], [0.34, 0.32], [0.34, 0.22], [0.31, 0.16]], 'trim'));
+    g.add(this.lathe([[0.31, 0.42], [0.34, 0.32], [0.34, 0.22], [0.31, 0.16]], 'metal'));
     g.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.26, 18), this.m.glow), 0, 0.2, 0, Math.PI / 2));
     const flame = new THREE.Mesh(new THREE.ConeGeometry(0.4, 4, 16, 1, true), this.m.flame);
     flame.rotation.x = Math.PI;
     g.add(flame);
     this.flames.push({ mesh: flame, exit: new THREE.Vector3(0, -0.3, 0), size: flameSize });
+  }
+
+  /** A tapered sheet of light along +x, hanging below the blade (−y), brightest at its edge. */
+  private energyBlade(L: number, root: number, tip: number) {
+    const N = 14;
+    const pos: number[] = [];
+    const col: number[] = [];
+    const idx: number[] = [];
+    const rows = [0, 0.55, 1];
+    const glowAt = [0.22, 0.5, 1.5];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const w = lerp(root, tip, Math.pow(u, 0.8));
+      const fade = (1 - Math.pow(u, 6) * 0.6) * (1 + 0.3 * u);
+      rows.forEach((v, j) => {
+        pos.push(u * L * (1 - v * 0.06), -0.3 - v * w, 0);
+        const c = glowAt[j] * fade;
+        col.push(c, c, c);
+      });
+      if (i < N) {
+        for (let j = 0; j < rows.length - 1; j++) {
+          const a = i * rows.length + j;
+          const b = a + rows.length;
+          idx.push(a, b, a + 1, a + 1, b, b + 1);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    return new THREE.Mesh(geo, this.m.field);
   }
 
   /* ------------------------------ model ------------------------------ */
@@ -285,530 +431,463 @@ export class Mech {
     const B = this.body;
     B.rotation.x = -1.35;
     this.root.add(B);
-    this.buildTorso(B);
-    this.buildHead(B);
-    this.buildBackpack(B);
+    const S = this.shell;
+    B.add(S, this.thrusters, this.wingRoots);
+    this.buildTorso(S);
+    this.buildHead(S);
+    this.buildBack(S);
     for (const s of [-1, 1]) {
-      this.buildShoulder(B, s);
-      this.buildArm(B, s);
-      this.buildLeg(B, s);
+      this.buildShoulder(S, s);
+      this.buildArm(S, s);
+      this.buildLeg(S, s);
       this.buildWing(B, s);
     }
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = mesh.material !== this.m.flame;
+      mesh.castShadow = mesh.material !== this.m.flame && mesh.material !== this.m.field;
     });
   }
 
   private buildTorso(B: THREE.Group) {
-    // Inner frame: chest, a narrow waist and the pelvis.
-    B.add(this.at(this.box(1.5, 1.6, 1.15, 'frame', 0.22), 0, 1.45, 0.05));
-    B.add(this.at(this.box(0.9, 0.95, 0.78, 'frame', 0.16), 0, 0.15, 0.05));
-    B.add(this.at(this.box(1.3, 0.7, 0.95, 'frame', 0.16), 0, -0.7, 0.05));
-
-    // Chest: navy centre edged in gold, white pectoral plates either side.
-    const chest = this.rimmed(
+    const T = new THREE.Group();
+    T.position.y = -LIFT; // children use ground heights
+    B.add(T);
+    // Dark waist frame between the chest and the hips.
+    const waist: Section[] = [
+      { y: 6.3, w: 1.2, d: 0.9, n: 2.45 },
+      { y: 6.72, w: 1.05, d: 0.82, n: 2.45 },
+      { y: 7.05, w: 1.2, d: 0.92, n: 2.45 },
+    ];
+    T.add(this.loft(waist, 'frame'));
+    // White ab plate between the chest and the hips.
+    T.add(this.facet(this.armour(arc(waist, [6.5, 6.7, 6.95], [228, 230, 228], [312, 310, 312], 0.04), 'primary', 0.07, 8)));
+    // Navy chest: broad and deep at the pecs with a keel down the middle, narrowing to the waist.
+    const chest: Section[] = [
+      { y: 6.75, w: 0.72, d: 0.58, n: 3, z: 0.0 },
+      { y: 7.05, w: 1.28, d: 0.94, n: 4, ridge: 0.6, z: -0.16 },
+      { y: 7.65, w: 1.62, d: 1.08, n: 5, ridge: 0.5, z: -0.2 },
+      { y: 8.15, w: 1.95, d: 1.1, n: 6, ridge: 0.4, z: -0.18 },
+      { y: 8.5, w: 1.75, d: 0.9, n: 5, z: -0.07 },
+      { y: 8.62, w: 1.0, d: 0.7, n: 3, z: -0.04 },
+    ];
+    T.add(this.facet(this.loft(chest, 'secondary', { radial: 8 })));
+    // Gunmetal abdominal plates under the chest.
+    for (const [y, w] of [[6.62, 0.78], [6.42, 0.68]]) {
+      T.add(this.at(this.plate([[-w / 2, 0.09], [w / 2, 0.09], [w / 2 - 0.06, -0.09], [-w / 2 + 0.06, -0.09]], 0.12, 'metal', 0.02, { pillow: 0.3 }), 0, y, -0.5, 0.1));
+    }
+    // The chest's lower edge runs down to a point over the waist: a navy keel with a gold rim.
+    T.add(this.at(this.rimmed([[-0.62, 0.22], [0.62, 0.22], [0.3, -0.12], [0, -0.48], [-0.3, -0.12]], 0.18, 'secondary', { pillow: 0.3 }, 0.03), 0, 6.92, -0.52, 0.18));
+    // Gold collar ring and a gold V running from the collar down the keel.
+    const collar: Section[] = [
+      { y: 8.42, w: 1.24, d: 0.92, n: 2.63 },
+      { y: 8.66, w: 1.0, d: 0.84, n: 2.63, z: -0.04 },
+      { y: 8.9, w: 0.8, d: 0.72, n: 2.45, z: -0.08 },
+    ];
+    T.add(this.loft(collar, 'primary', { capTop: false }));
+    T.add(this.band(collar, 1.7, 1.95, 0.02));
+    this.surfaceLine(T, chest, [[8.52, -0.78], [7.7, 0], [8.52, 0.78]], -1, 0.085);
+    // Angled pec plates standing proud of the chest, each with three gold vents.
+    const pecs = arc(chest, [7.3, 7.7, 8.1, 8.42], [276, 274, 274, 278], [332, 340, 345, 340], 0.05);
+    T.add(this.facet(this.armour(pecs, 'secondary', 0.1, 8)));
+    const pecsL = arc(chest, [7.3, 7.7, 8.1, 8.42], [208, 200, 195, 200], [264, 266, 266, 262], 0.05);
+    T.add(this.facet(this.armour(pecsL, 'secondary', 0.1, 8)));
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const y = 7.72 + i * 0.16;
+        this.surfaceLine(T, s > 0 ? pecs : pecsL, [[y, s * 0.42], [y, s * 0.78]], -1, 0.055);
+      }
+    }
+    // White hip armour: a short pelvis with a long pointed front plate and side skirts.
+    const pelvis: Section[] = [
+      { y: 5.45, w: 1.3, d: 0.95, n: 2.63 },
+      { y: 5.9, w: 1.7, d: 1.15, n: 2.81 },
+      { y: 6.5, w: 1.45, d: 1.0, n: 2.72 },
+    ];
+    T.add(this.loft(scaled(pelvis, 0.9), 'frame'));
+    // White hip plates over the sides and back, with a gold belt line.
+    T.add(this.armour(arc(pelvis, [5.5, 5.9, 6.4], [-38, -40, -42], [38, 40, 42])));
+    T.add(this.armour(arc(pelvis, [5.5, 5.9, 6.4], [142, 140, 138], [218, 220, 222])));
+    T.add(this.armour(arc(pelvis, [5.5, 5.9, 6.4], [58, 56, 54], [122, 124, 126])));
+    const front = this.rimmed(
       [
-        [-0.72, 0.85],
-        [0.72, 0.85],
-        [0.55, -0.25],
-        [0, -0.82],
-        [-0.55, -0.25],
+        [-0.4, 0.4],
+        [0.4, 0.4],
+        [0.36, -0.22],
+        [0, -0.72],
+        [-0.36, -0.22],
       ],
-      0.3,
-      'secondary',
-      { curve: 0.35, pillow: 0.12 },
-      0.08,
+      0.14,
+      'primary',
+      { pillow: 0.25, curve: 0.25 },
+      0.035,
     );
-    B.add(this.at(chest, 0, 1.42, -0.62));
+    T.add(this.at(front, 0, 5.95, -0.68, 0.3));
+    // Crotch block.
+    T.add(this.loft([{ y: 5.15, w: 0.45, d: 0.6, n: 2.45 }, { y: 5.42, w: 0.62, d: 0.75, n: 2.45 }], 'frame'));
     for (const s of [-1, 1]) {
-      const pec = this.rimmed(
-        [
-          [0, 0.75],
-          [0.92, 0.95],
-          [1.02, 0.15],
-          [0.68, -0.35],
-          [0.05, -0.15],
-        ],
-        0.32,
-        'primary',
-        { curve: 0.25, pillow: 0.14 },
-        0.05,
-      );
-      B.add(this.at(this.mirror(pec, s), s * 0.3, 1.45, -0.52, 0, -s * 0.38, 0));
-      this.strip(B, [s * 0.18, 1.98, -0.84], [s * 0.42, 1.25, -0.8], 0.05);
-    }
-    // Collar and the gold band under it.
-    B.add(this.at(this.box(1.15, 0.3, 0.95, 'primary', 0.12), 0, 2.32, 0.0));
-    B.add(this.at(this.box(1.2, 0.08, 1.0, 'trim', 0.03), 0, 2.16, 0.0));
-
-    // Abdomen: two navy bands with a glowing centre line.
-    for (let i = 0; i < 2; i++) {
-      const band = this.plate(
-        [
-          [-0.42 + i * 0.04, 0.22],
-          [0.42 - i * 0.04, 0.22],
-          [0.36 - i * 0.04, -0.2],
-          [-0.36 + i * 0.04, -0.2],
-        ],
-        0.2,
-        'secondary',
-        0.04,
-        { pillow: 0.18, curve: 0.3 },
-      );
-      B.add(this.at(band, 0, 0.42 - i * 0.48, -0.46));
-    }
-    this.strip(B, [0, 0.62, -0.6], [0, -0.22, -0.6], 0.045);
-
-    // Hip armour: white front skirts with gold edges, side skirts, navy crotch plate.
-    for (const s of [-1, 1]) {
+      const M = this.mirror(T, s);
       const skirt = this.rimmed(
         [
-          [0, 0.05],
-          [0.55, 0.08],
-          [0.5, -0.72],
-          [0.12, -0.85],
+          [-0.5, 0.45],
+          [0.5, 0.45],
+          [0.46, -0.9],
+          [0.1, -1.25],
+          [-0.42, -1.05],
         ],
-        0.18,
+        0.12,
         'primary',
-        { pillow: 0.18 },
-        0.05,
+        { pillow: 0.2, curve: 0.2 },
+        0.03,
       );
-      B.add(this.at(this.mirror(skirt, s), s * 0.1, -0.5, -0.58, 0.18, -s * 0.28, 0));
-      const side = this.rimmed(
-        [
-          [-0.4, 0.1],
-          [0.4, 0.1],
-          [0.32, -0.8],
-          [-0.3, -0.7],
-        ],
-        0.16,
-        'primary',
-        { pillow: 0.15 },
-        0.05,
-      );
-      B.add(this.at(side, s * 0.78, -0.62, 0.05, 0, (s * Math.PI) / 2, -s * 0.12));
+      const hold = new THREE.Group();
+      hold.add(this.at(skirt, 0, 0, 0, 0, Math.PI / 2, 0));
+      M.add(this.at(hold, 1.04, 5.78, 0.0, 0, 0, 0.34));
     }
-    const crotch = this.plate(
-      [
-        [-0.28, 0],
-        [0.28, 0],
-        [0.2, -0.55],
-        [0, -0.72],
-        [-0.2, -0.55],
-      ],
-      0.22,
-      'secondary',
-      0.04,
-      { pillow: 0.15 },
-    );
-    B.add(this.at(crotch, 0, -0.78, -0.5));
-
-    // Back armour that the thruster pack sits on.
-    const back = this.rimmed(
-      [
-        [-0.85, 0.8],
-        [0.85, 0.8],
-        [0.9, -0.2],
-        [0.45, -0.95],
-        [-0.45, -0.95],
-        [-0.9, -0.2],
-      ],
-      0.25,
-      'primary',
-      { curve: -0.25, pillow: 0.14 },
-      0.05,
-    );
-    B.add(this.at(back, 0, 1.5, 0.72));
+    // Rear skirt.
+    for (const s of [-1, 1]) {
+      T.add(this.at(this.rimmed([[-0.26, 0.3], [0.26, 0.3], [0.22, -0.55], [-0.2, -0.6]], 0.1, 'frame', { pillow: 0.2 }, 0.03), s * 0.3, 5.72, 0.58, -0.2, 0, s * 0.12));
+    }
   }
 
   private buildHead(B: THREE.Group) {
-    const head = new THREE.Group();
-    head.position.set(0, 2.45, -0.05);
-    B.add(head);
-    head.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.4, 12), this.m.frame), 0, 0.12, 0));
-    head.add(this.at(this.box(0.62, 0.62, 0.72, 'primary', 0.24), 0, 0.55, 0));
-    // Navy face with a V visor, gold brow and a small chin.
-    head.add(this.at(this.box(0.46, 0.34, 0.12, 'secondary', 0.04), 0, 0.46, -0.33));
-    for (const s of [-1, 1]) head.add(this.at(this.box(0.22, 0.06, 0.05, 'glow', 0.02), s * 0.1, 0.5, -0.4, 0, 0, s * 0.32));
-    const brow = this.plate(
-      [
-        [-0.34, 0.07],
-        [0.34, 0.07],
-        [0.26, -0.05],
-        [0, -0.15],
-        [-0.26, -0.05],
-      ],
-      0.06,
-      'trim',
-      0.02,
+    const H = this.head;
+    H.position.set(0, Y(8.8), -0.22);
+    H.scale.set(1, 1, 1);
+    B.add(H);
+    H.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.36, 16), this.m.frame), 0, 0.08, 0.04));
+    // Helmet: narrow, low and long front to back, with a keel over the crown and the back
+    // drawn out to a point.
+    const helmet: Section[] = [
+      { y: 0.2, w: 0.48, d: 0.6, n: 2.3, z: 0.02, front: 0.8 },
+      { y: 0.45, w: 0.7, d: 0.88, n: 2.4, z: 0.06, front: 0.85 },
+      { y: 0.74, w: 0.84, d: 1.04, n: 2.5, z: 0.1, back: 1.2 },
+      { y: 0.96, w: 0.76, d: 0.96, n: 2.4, z: 0.14, ridge: 0.3, ridgeBack: 0.2 },
+      { y: 1.1, w: 0.44, d: 0.66, n: 2.2, z: 0.18, ridge: 0.4 },
+      { y: 1.16, w: 0.06, d: 0.12, n: 2, z: 0.2 },
+    ];
+    H.add(this.loft(helmet, 'primary', { capTop: false, radial: 40 }));
+    // Rear point of the helmet.
+    H.add(this.at(this.plate([[0, 0.22], [0.75, 0.16], [0, -0.2]], 0.26, 'primary', 0.04, { pillow: 0.35 }), 0, 0.78, 0.58, 0, -Math.PI / 2, 0));
+    // Dark face set into the helmet front.
+    H.add(
+      this.loft(
+        [
+          { y: 0.2, w: 0.26, d: 0.3, n: 2.27, z: -0.3 },
+          { y: 0.44, w: 0.34, d: 0.34, n: 2.45, z: -0.37 },
+          { y: 0.62, w: 0.38, d: 0.3, n: 2.45, z: -0.39 },
+        ],
+        'frame',
+      ),
     );
-    head.add(this.at(brow, 0, 0.68, -0.38));
-    head.add(this.at(this.box(0.22, 0.14, 0.14, 'secondary', 0.04), 0, 0.26, -0.32));
-    head.add(this.at(new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), this.m.glow), 0, 0.72, -0.42));
     for (const s of [-1, 1]) {
-      // Ear discs.
-      head.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 16), this.m.trim), s * 0.33, 0.5, 0, 0, 0, Math.PI / 2));
-      head.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.08, 12), this.m.glow), s * 0.385, 0.5, 0, 0, (s * Math.PI) / 2, 0));
-      // Navy cheek guards.
-      const cheek = this.plate(
-        [
-          [0, 0.1],
-          [0.16, 0.12],
-          [0.14, -0.28],
-          [0, -0.2],
-        ],
-        0.36,
-        'secondary',
-        0.03,
-      );
-      head.add(this.at(this.mirror(cheek, s), s * 0.27, 0.38, -0.12));
-      // Tall swept antenna fins, white with gold edges.
-      const fin = this.rimmed(
-        [
-          [0, 0],
-          [0.17, 0],
-          [0.4, 1.05],
-          [0.3, 1.1],
-        ],
-        0.06,
-        'primary',
-        {},
-        0.04,
-      );
-      head.add(this.at(this.mirror(fin, s), s * 0.14, 0.78, -0.12, 0.3, 0, -s * 0.06));
+      const M = this.mirror(H, s);
+      // Cyan eye, slanted up and out.
+      M.add(this.at(this.plate([[0, -0.02], [0.32, 0.08], [0.34, 0.24], [0.02, 0.15]], 0.05, 'glow', 0), 0.03, 0.52, -0.5, 0, -0.35, 0));
+      // Brow plate over the eye.
+      M.add(this.at(this.plate([[0, 0.02], [0.34, 0.12], [0.36, 0.2], [0, 0.12]], 0.08, 'primary', 0.02), 0.0, 0.7, -0.45, 0.25, -0.35, 0));
+      // Cheek guard sweeping down to a pointed chin.
+      M.add(this.at(this.plate([[0, 0], [0.3, 0.3], [0.3, 0.52], [0.18, 0.5], [0, 0.18]], 0.12, 'primary', 0.02), 0.0, 0.08, -0.42, 0.1, -0.45, 0));
+      // Round ear disc on the side of the helmet: a dark ring with a gold centre.
+      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.08, 24), this.m.frame), 0.38, 0.5, 0.02, 0, 0, Math.PI / 2));
+      M.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.06, 20), this.m.metal), 0.42, 0.5, 0.02, 0, 0, Math.PI / 2));
+      // Long gold antenna in a V from the forehead.
+      const ant = this.plate([[-0.05, 0], [0.05, 0], [0.02, 0.98], [0.0, 1.02]], 0.045, 'trim', 0.01);
+      const ah = new THREE.Group();
+      ah.add(this.at(ant, 0, 0, 0, 0.5, 0, -0.72));
+      M.add(this.at(ah, 0.03, 0.78, -0.56));
+      // Long white blade from the crown, swept back and out.
+      M.add(this.at(this.plate([[-0.055, 0], [0.055, 0], [0.015, 1.45], [0, 1.5]], 0.04, 'primary', 0.01), 0.14, 0.98, 0.1, 1.2, 0, -0.42));
     }
+    // White mouth plate under the eyes, with a dark slit.
+    H.add(this.at(this.plate([[-0.2, 0.3], [0.2, 0.3], [0.14, 0.02], [0, -0.06], [-0.14, 0.02]], 0.1, 'primary', 0.02, { pillow: 0.4 }), 0, 0.14, -0.5, -0.12));
+    H.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.16, 0.03), this.m.frame), 0, 0.3, -0.59, -0.12));
+    // Gold forehead crest.
+    H.add(this.at(this.plate([[-0.14, 0], [0.14, 0], [0, 0.32]], 0.08, 'trim', 0.015), 0, 0.72, -0.58, -0.3));
+    // Visor: the helmet's brow drawn forward over the face.
+    H.add(this.at(this.plate([[-0.36, 0], [0.36, 0], [0.2, 0.22], [-0.2, 0.22]], 0.34, 'primary', 0.03, { pillow: 0.3 }), 0, 0.72, -0.4, -0.25));
   }
 
-  private buildShoulder(B: THREE.Group, s: number) {
-    const sh = new THREE.Group();
-    sh.position.set(s * 1.22, 2.02, 0.02);
-    B.add(sh);
-    sh.add(new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), this.m.frame));
-    const side = new THREE.Group();
-    side.scale.x = s;
-    sh.add(side);
-    // The big swept pauldron: white, edged in gold, pointing up and out.
-    const main = this.rimmed(
-      [
-        [-0.3, 0.42],
-        [0.45, 0.72],
-        [1.45, 1.05],
-        [1.2, 0.35],
-        [1.05, -0.45],
-        [0.4, -0.7],
-        [-0.28, -0.45],
-      ],
-      1.0,
-      'primary',
-      { pillow: 0.22, curve: 0.1 },
-      0.07,
-    );
-    side.add(this.at(main, 0.05, 0.05, 0));
-    // Layered blades above and below, like folded feathers.
-    const upper = this.rimmed(
-      [
-        [0, 0],
-        [1.25, 0.42],
-        [1.6, 0.78],
-        [0.2, 0.32],
-      ],
-      0.45,
-      'primary',
-      { pillow: 0.2 },
-      0.05,
-    );
-    side.add(this.at(upper, 0.25, 0.62, 0.05));
-    for (let i = 0; i < 2; i++) {
-      const lower = this.rimmed(
-        [
-          [0, 0.1],
-          [1.05, -0.12],
-          [1.35 - i * 0.2, 0.02],
-          [0.1, 0.28],
-        ],
-        0.26,
-        i === 0 ? 'primary' : 'secondary',
-        { pillow: 0.2 },
-        0.04,
-      );
-      side.add(this.at(lower, 0.55, -0.45 - i * 0.28, 0.1 + i * 0.08, 0, 0, -0.18 - i * 0.12));
+  /** The back: a ringed cyan core on the navy back, a gold chevron below, and two thrusters. */
+  private buildBack(B: THREE.Group) {
+    const core = new THREE.Group();
+    core.position.set(0, Y(7.75), 1.0);
+    core.scale.set(0.9, 0.9, 1.6);
+    B.add(core);
+    core.add(this.at(this.lathe([[0.05, 0.5], [0.56, 0.5], [0.66, 0.42], [0.66, -0.05], [0.05, -0.05]], 'metal', 40), 0, 0, 0, Math.PI / 2, 0, 0));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 48), this.m.trim), 0, 0, 0.44));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.085, 12, 48), this.m.glow), 0, 0, 0.51));
+    core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.4, 40), this.m.frame), 0, 0, 0.505));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 12, 40), this.m.glow), 0, 0, 0.52));
+    core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.1, 24), this.m.frame), 0, 0, 0.522));
+    // Gold chevron under the core.
+    B.add(this.at(this.rimmed([[-0.32, 0.2], [0.32, 0.2], [0.14, -0.32], [-0.14, -0.32]], 0.1, 'trim', { pillow: 0.15 }, 0.03, 'secondary'), 0, Y(6.95), 0.42, 0.2));
+    for (const s of [-1, 1]) this.thruster(this.thrusters, s * 0.42, Y(6.8), 0.4, 0.42, 0.55);
+    // Navy wing-root housings with gold edges on the shoulder blades, either side of the core.
+    for (const s of [-1, 1]) {
+      const hs = this.rimmed([[-0.18, -0.4], [0.16, -0.28], [0.2, 0.36], [-0.12, 0.44]], 0.3, 'secondary', { pillow: 0.3 }, 0.035);
+      this.wingRoots.add(this.at(hs, s * 0.92, Y(8.3), 0.62, -0.1, 0, s * -0.18));
+      if (s < 0) hs.scale.x = -1;
     }
-    // Round navy joint disc ringed in gold on the outside.
-    side.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.16, 24), this.m.secondary), 0.6, -0.05, 0, 0, 0, Math.PI / 2));
-    side.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.05, 8, 28), this.m.trim), 0.69, -0.05, 0, 0, Math.PI / 2, 0));
-    side.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.09, 12), this.m.glow), 0.7, -0.05, 0, 0, Math.PI / 2, 0));
+    // A white tail plate between the hips, below the chevron.
+    B.add(this.at(this.rimmed([[-0.22, 0.3], [0.22, 0.3], [0.1, -0.6], [0, -0.75], [-0.1, -0.6]], 0.12, 'primary', { pillow: 0.25 }, 0.03), 0, Y(6.0), 0.62, -0.25));
+  }
+
+  /** A broad pauldron over the shoulder joint, pointed up and out, with a gold edge. */
+  private buildShoulder(B: THREE.Group, s: number) {
+    const M = this.mirror(B, s);
+    const S = new THREE.Group();
+    S.position.set(1.22, Y(7.88), 0.02);
+    S.scale.setScalar(1.18);
+    M.add(S);
+    S.add(new THREE.Mesh(new THREE.SphereGeometry(0.36, 24, 16), this.m.frame));
+    // A rounded deltoid shell over the joint with a gold rim along its lower edge...
+    const shell: Section[] = [
+      { y: -0.66, w: 0.8, d: 0.74, n: 2.5, x: 0.14 },
+      { y: -0.25, w: 0.92, d: 0.82, n: 2.6, x: 0.12 },
+      { y: 0.12, w: 0.86, d: 0.78, n: 2.5, x: 0.08 },
+      { y: 0.3, w: 0.5, d: 0.5, n: 2.3, x: 0.04 },
+    ];
+    S.add(this.facet(this.loft(shell, 'primary', { radial: 10 }), 0.3));
+    S.add(this.band(shell, 0.1, 0.3, 0.025));
+    // ...under a rounded roof lofted outward from the collar, thinning and rising to a point.
+    // The loft runs along its own +y; turning it -90 degrees about z points that outward, so
+    // a section's w is its thickness, d its depth front to back and a negative x lifts it.
+    const roof = this.loft(
+      [
+        { y: -0.3, w: 0.66, d: 0.8, n: 1.8, x: 0.06 },
+        { y: 0.1, w: 0.8, d: 0.88, n: 1.9, x: 0.0 },
+        { y: 0.5, w: 0.58, d: 0.74, n: 1.9, x: -0.12 },
+        { y: 0.82, w: 0.26, d: 0.42, n: 1.8, x: -0.26 },
+        { y: 1.0, w: 0.05, d: 0.08, n: 1.8, x: -0.36 },
+      ],
+      'primary',
+      { radial: 12 },
+    );
+    S.add(this.at(this.facet(roof, 0.35), 0.08, 0.26, 0.02, 0, -0.12, -Math.PI / 2 + 0.55));
+    // Fin from the rear top edge, rising to ear height and sweeping back, with a gold edge.
+    S.add(this.at(this.rimmed([[-0.25, 0], [0.3, 0], [0.6, 1.0], [0.0, 0.42]], 0.14, 'primary', { pillow: 0.4 }, 0.03), 0.3, 0.32, 0.3, 0, -0.6, -0.15));
   }
 
   private buildArm(B: THREE.Group, s: number) {
     const shoulder = new THREE.Group();
-    shoulder.position.set(s * 1.32, 1.82, 0.05);
+    shoulder.position.set(s * 1.34, Y(7.98), 0.04);
     B.add(shoulder);
-    shoulder.add(this.at(this.box(0.4, 1.1, 0.42, 'frame', 0.1), 0, -0.6, 0));
-    shoulder.add(this.at(this.box(0.46, 0.75, 0.48, 'primary', 0.12), s * 0.03, -0.62, 0));
-    shoulder.add(this.at(this.box(0.5, 0.07, 0.52, 'trim', 0.02), s * 0.03, -0.24, 0));
+    const M = this.mirror(shoulder, s);
+    const upper: Section[] = [
+      { y: -1.25, w: 0.42, d: 0.46, n: 2.45, x: 0.02 },
+      { y: -0.75, w: 0.48, d: 0.52, n: 2.54, x: 0.03 },
+      { y: -0.15, w: 0.5, d: 0.54, n: 2.45, x: 0.02 },
+    ];
+    M.add(this.loft(upper, 'primary'));
     const elbow = new THREE.Group();
-    elbow.position.set(0, -1.25, 0);
-    shoulder.add(elbow);
-    elbow.add(new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), this.m.frame));
-    const fore = this.rimmed(
-      [
-        [-0.3, 0],
-        [0.3, 0],
-        [0.33, -0.9],
-        [0.22, -1.35],
-        [-0.24, -1.35],
-        [-0.3, -0.9],
-      ],
-      0.55,
-      'primary',
-      { pillow: 0.2, curve: 0.15 },
-      0.05,
-    );
-    elbow.add(this.at(fore, 0, -0.12, -0.02));
-    elbow.add(this.at(this.box(0.3, 1.0, 0.5, 'secondary', 0.08), s * 0.16, -0.7, 0.05));
-    this.strip(elbow, [s * 0.33, -0.35, -0.12], [s * 0.3, -1.2, -0.12], 0.045);
-    // Hand.
+    elbow.position.set(0.02, -1.32, 0);
+    M.add(elbow);
+    elbow.add(this.joint(0.24, 0.5));
+    const fore: Section[] = [
+      { y: -1.45, w: 0.66, d: 0.66, n: 2.36, x: 0.05, outer: 1.2 },
+      { y: -1.2, w: 0.64, d: 0.62, n: 2.45, x: 0.05, outer: 1.15 },
+      { y: -0.62, w: 0.56, d: 0.56, n: 2.54, x: 0.04 },
+      { y: -0.08, w: 0.5, d: 0.52, n: 2.36, x: 0.03 },
+    ];
+    elbow.add(this.loft(scaled(fore, 0.84), 'frame'));
+    elbow.add(this.armour(arc(fore, [-1.4, -1.2, -0.62, -0.12], [-84, -86, -86, -84], [100, 104, 106, 100])));
+    elbow.add(this.armour(arc(fore, [-1.3, -1.2, -0.62, -0.18], [96, 96, 96, 98], [282, 282, 282, 280])));
+    // Gold band round the wrist end of the guard.
+    elbow.add(this.band(fore, 0.12, 0.32, 0.05));
+    // Small dark-grey hand: a palm, four curled fingers and a thumb.
     const hand = new THREE.Group();
-    hand.position.set(0, -1.62, -0.02);
+    hand.position.set(0.02, -1.5, 0);
     elbow.add(hand);
-    hand.add(this.box(0.3, 0.34, 0.3, 'frame', 0.08));
-    for (let f = 0; f < 4; f++) hand.add(this.at(this.box(0.07, 0.3, 0.08, 'frame', 0.03), -0.11 + f * 0.075, -0.3, -0.06, 0.35));
-    hand.add(this.at(this.box(0.08, 0.24, 0.09, 'frame', 0.03), s * 0.18, -0.12, -0.12, 0.3, 0, -s * 0.5));
+    hand.add(
+      this.loft(
+        [
+          { y: -0.4, w: 0.36, d: 0.44, n: 2.6 },
+          { y: -0.2, w: 0.4, d: 0.48, n: 2.7 },
+          { y: 0.02, w: 0.32, d: 0.4, n: 2.5 },
+        ],
+        'frame',
+      ),
+    );
+    for (let f = 0; f < 4; f++) {
+      const finger = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.2, 0.09), this.m.frame);
+      hand.add(this.at(finger, -0.1, -0.44, -0.15 + f * 0.1, 0, 0, 0.5));
+    }
+    hand.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.1), this.m.frame), -0.04, -0.12, -0.22, 0.5, 0, 0));
     this.arms.push({ shoulder, elbow, side: s });
   }
 
   private buildLeg(B: THREE.Group, s: number) {
     const hip = new THREE.Group();
-    hip.position.set(s * 0.5, -0.95, 0.05);
+    hip.position.set(s * 0.6, Y(5.78), 0.02);
     B.add(hip);
-    hip.add(new THREE.Mesh(new THREE.SphereGeometry(0.36, 14, 10), this.m.frame));
-    hip.add(this.at(this.box(0.55, 2.0, 0.6, 'frame', 0.12), 0, -1.05, 0));
-    const thigh = this.rimmed(
-      [
-        [-0.42, 0.1],
-        [0.42, 0.15],
-        [0.36, -1.75],
-        [-0.3, -1.9],
-      ],
-      0.5,
-      'primary',
-      { pillow: 0.2, curve: 0.25 },
-      0.05,
-    );
-    hip.add(this.at(this.mirror(thigh, s), 0, -0.3, -0.18));
-    hip.add(this.at(this.box(0.16, 1.45, 0.55, 'secondary', 0.06), -s * 0.32, -1.05, 0.02));
-
+    const M = this.mirror(hip, s);
+    M.add(new THREE.Mesh(new THREE.SphereGeometry(0.4, 24, 16), this.m.frame));
+    // Thigh: full at the top and front, narrowing to the knee.
+    // Widths and depths measured off the concept sheet's back and side views.
+    const thigh: Section[] = [
+      { y: -2.1, w: 0.48, d: 0.64, n: 2.45, x: 0.02, z: -0.04 },
+      { y: -1.78, w: 0.6, d: 0.78, n: 2.54, z: -0.06 },
+      { y: -1.28, w: 0.86, d: 1.12, n: 2.63, x: 0.03, ridge: 0.15, z: -0.08 },
+      { y: -0.78, w: 0.96, d: 1.18, n: 2.72, x: 0.05, ridge: 0.18, outer: 1.1, z: -0.08 },
+      { y: -0.1, w: 0.9, d: 1.0, n: 2.63, x: 0.05, z: -0.04 },
+    ];
+    // Dark frame inside, with front, outer and back plates over it and gaps between.
+    M.add(this.loft(scaled(thigh, 0.84), 'frame', { radial: 32 }));
+    M.add(this.armour(arc(thigh, [-2.05, -1.78, -1.28, -0.78, -0.4, -0.12], [196, 190, 186, 184, 184, 184], [350, 352, 354, 354, 354, 354])));
+    M.add(this.armour(arc(thigh, [-1.95, -1.28, -0.78, -0.15], [-10, -8, -8, -8], [86, 88, 88, 88])));
+    M.add(this.armour(arc(thigh, [-2.0, -1.28, -0.78, -0.3, -0.12], [82, 84, 84, 84, 84], [192, 192, 192, 192, 192])));
     const knee = new THREE.Group();
-    knee.position.set(0, -2.25, 0);
-    hip.add(knee);
-    knee.add(new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), this.m.frame));
-    const cap = this.rimmed(
-      [
-        [-0.32, 0.35],
-        [0.32, 0.35],
-        [0.28, -0.3],
-        [0, -0.5],
-        [-0.28, -0.3],
-      ],
-      0.3,
-      'primary',
-      { pillow: 0.2, curve: 0.35 },
-      0.05,
-    );
-    knee.add(this.at(cap, 0, -0.08, -0.36));
-    knee.add(this.at(this.box(0.18, 0.08, 0.05, 'glow', 0.02), 0, -0.12, -0.55));
-    knee.add(this.at(this.box(0.5, 2.0, 0.5, 'frame', 0.12), 0, -1.15, 0.02));
-    const shin = this.rimmed(
-      [
-        [-0.42, 0],
-        [0.42, 0],
-        [0.38, -1.0],
-        [0.26, -1.95],
-        [-0.26, -1.95],
-        [-0.38, -1.0],
-      ],
-      0.5,
-      'primary',
-      { pillow: 0.18, curve: 0.25 },
-      0.05,
-    );
-    knee.add(this.at(shin, 0, -0.32, -0.15));
-    const calf = this.plate(
-      [
-        [-0.38, 0],
-        [0.38, 0],
-        [0.32, -1.2],
-        [0.2, -1.7],
-        [-0.2, -1.7],
-        [-0.32, -1.2],
-      ],
-      0.45,
-      'secondary',
-      0.05,
-      { curve: -0.3, pillow: 0.18 },
-    );
-    knee.add(this.at(calf, 0, -0.4, 0.33));
-    knee.add(this.at(this.box(0.22, 0.06, 0.05, 'glow', 0.02), 0, -1.05, 0.6));
-    knee.add(this.at(this.box(0.08, 0.36, 0.05, 'glow', 0.02), 0, -1.7, -0.45));
-    // Calf thruster, firing back along the leg.
-    this.thruster(knee, 0, -2.0, 0.42, 0.55, 0.55);
-
-    // Ankle and a pointed foot with a heel spur.
-    knee.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 8, 20), this.m.trim), 0, -2.3, 0, Math.PI / 2, 0, 0));
+    knee.position.set(0.02, -2.18, 0);
+    M.add(knee);
+    knee.add(this.joint(0.28, 0.8));
+    knee.add(this.at(this.plate([[-0.26, 0.22], [0.26, 0.22], [0.2, -0.18], [0, -0.32], [-0.2, -0.18]], 0.16, 'primary', 0.03, { pillow: 0.3, curve: 0.5 }), 0, 0.02, -0.48, -0.15));
+    // Shin, measured off the sheet: widest just under the knee, tapering to a pinch above the
+    // ankle, then flaring into an ankle guard over the foot.
+    const shin: Section[] = [
+      { y: -2.98, w: 0.82, d: 0.98, n: 2.63, z: -0.08, front: 1.1 },
+      { y: -2.72, w: 0.6, d: 0.74, n: 2.63, z: -0.04 },
+      { y: -2.5, w: 0.52, d: 0.66, n: 2.54, ridge: 0.2, z: 0.02 },
+      { y: -1.95, w: 0.64, d: 0.8, n: 2.54, ridge: 0.2, z: 0.02 },
+      { y: -1.4, w: 0.88, d: 1.04, n: 2.63, ridge: 0.3, z: 0.04 },
+      { y: -0.9, w: 1.08, d: 1.2, n: 2.72, ridge: 0.35, z: 0.06, front: 0.9, back: 1.1 },
+      { y: -0.45, w: 1.08, d: 1.22, n: 2.72, ridge: 0.35, z: 0.06, front: 0.88, back: 1.08 },
+      { y: -0.12, w: 0.94, d: 1.08, n: 2.54, z: 0.03 },
+    ];
+    knee.add(this.loft(scaled(shin, 0.84), 'frame', { radial: 32 }));
+    // Front guard narrowing to a point under the knee, and a calf shell around the outside and back.
+    knee.add(this.armourCut(arc(shin, [-2.95, -2.72, -2.5, -1.95, -1.4, -0.9, -0.45, -0.17], [196, 196, 198, 200, 198, 196, 196, 200], [344, 344, 342, 340, 342, 344, 344, 340]), [-2.58]));
+    knee.add(this.armourCut(arc(shin, [-2.95, -2.72, -2.5, -1.95, -1.4, -0.9, -0.45, -0.17], [-18, -18, -16, -16, -18, -20, -20, -14], [200, 200, 198, 198, 198, 200, 200, 194]), [-2.58]));
+    // Dark mechanism behind the knee, and three vent slits across the back of the calf.
+    knee.add(this.at(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.26), this.m.frame), 0, 0.02, 0.3));
+    knee.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.7, 10), this.m.metal), 0.16, -0.35, 0.4, 0.2));
+    for (let i = 0; i < 3; i++) this.surfaceLine(knee, shin, [[-0.8 - i * 0.14, -0.18], [-0.8 - i * 0.14, 0.18]], 1, 0.05, 'frame');
+    this.surfaceLine(knee, shin, [[-0.3, 0.2], [-1.1, 0.22], [-1.8, 0.12]], -1, 0.035);
     const foot = new THREE.Group();
-    foot.position.set(0, -2.42, 0);
+    foot.position.set(0.02, -2.82, 0);
     knee.add(foot);
-    foot.add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), this.m.frame));
-    // Outlines below are side profiles: x is forward, y is up; rotated so +x points to -z.
-    const toe = this.rimmed(
-      [
-        [-0.32, 0.12],
-        [0.2, 0.18],
-        [0.78, -0.28],
-        [0.62, -0.45],
-        [-0.2, -0.42],
-        [-0.34, -0.2],
-      ],
-      0.48,
-      'primary',
-      { pillow: 0.2 },
-      0.04,
+    foot.add(this.at(new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), this.m.frame), 0, 0.05, 0));
+    // The foot runs forward from the ankle: the holder turns local +y to −z, and local z up.
+    const fh = new THREE.Group();
+    fh.rotation.x = -Math.PI / 2;
+    foot.add(fh);
+    const upper: Section[] = [
+      { y: -0.4, w: 0.6, d: 0.6, n: 2.45, z: -0.08 },
+      { y: 0.0, w: 0.7, d: 0.62, n: 2.63, z: -0.24 },
+      { y: 0.5, w: 0.62, d: 0.42, n: 2.63, z: -0.48 },
+      { y: 0.95, w: 0.42, d: 0.22, n: 2.45, z: -0.68 },
+      { y: 1.42, w: 0.06, d: 0.06, n: 2, z: -0.78 },
+    ];
+    fh.add(this.loft(upper, 'primary', { capTop: false }));
+    // Dark sole wedge, a navy stripe over the toe, and a dark heel.
+    fh.add(
+      this.loft(
+        [
+          { y: 0.25, w: 0.64, d: 0.14, n: 2.9, z: -0.54 },
+          { y: 0.6, w: 0.66, d: 0.14, n: 2.9, z: -0.7 },
+          { y: 1.0, w: 0.44, d: 0.12, n: 2.45, z: -0.78 },
+          { y: 1.48, w: 0.05, d: 0.05, n: 2, z: -0.8 },
+        ],
+        'frame',
+        { capTop: false },
+      ),
     );
-    foot.add(this.at(toe, 0, 0, 0, 0, Math.PI / 2, 0));
-    const tip = this.plate(
-      [
-        [0.45, -0.12],
-        [0.82, -0.3],
-        [0.66, -0.48],
-        [0.4, -0.44],
-      ],
-      0.4,
-      'secondary',
-      0.03,
-      { pillow: 0.15 },
-    );
-    foot.add(this.at(tip, 0, 0, 0, 0, Math.PI / 2, 0));
-    const spur = this.rimmed(
-      [
-        [-0.2, 0.05],
-        [-0.62, -0.12],
-        [-0.78, -0.62],
-        [-0.42, -0.42],
-      ],
-      0.12,
-      'secondary',
-      {},
-      0.04,
-    );
-    foot.add(this.at(spur, 0, 0, 0, 0, Math.PI / 2, 0));
-    this.legs.push({ hip, knee, side: s });
+    this.surfaceLine(fh, upper, [[-0.3, 0], [0.48, 0]], 1, 0.16, 'secondary');
+    this.surfaceLine(fh, upper, [[-0.15, -0.18], [-0.15, 0.18]], 1, 0.035);
+    // Gunmetal toe cap over the front of the foot.
+    fh.add(this.loft(upper.filter((u) => u.y >= 0.5).map((u) => ({ ...u, w: u.w + 0.05, d: u.d + 0.05 })), 'metal', { capTop: false }));
+    // Raised heel: a dark block under the back of the foot, so the foot stands on its toe and heel.
+    foot.add(this.at(this.plate([[-0.05, -0.05], [0.58, -0.05], [0.46, -0.84], [0.3, -0.84]], 0.36, 'frame', 0.02), 0, 0, 0, 0, -Math.PI / 2, 0));
+    this.legs.push({ hip, knee, foot, side: s });
   }
 
-  private buildBackpack(B: THREE.Group) {
-    B.add(this.at(this.box(1.3, 1.5, 0.6, 'frame', 0.14), 0, 1.45, 1.05));
-    for (const s of [-1, 1]) {
-      // White side covers with gold intake grilles.
-      B.add(this.at(this.box(0.32, 1.25, 0.62, 'primary', 0.1), s * 0.78, 1.4, 1.08));
-      for (let i = 0; i < 4; i++) B.add(this.at(this.box(0.04, 0.07, 0.42, 'trim', 0.015), s * 0.95, 1.05 + i * 0.2, 1.08));
-      this.thruster(B, s * 0.5, 0.58, 1.18, 0.7, 0.75);
-    }
-    // Engine core: a navy drum with a glowing ring, and the round cyan core above it.
-    B.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.6, 20), this.m.secondary), 0, 1.0, 1.2));
-    B.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.04, 8, 24), this.m.glow), 0, 0.82, 1.2, Math.PI / 2, 0, 0));
-    this.thruster(B, 0, 0.5, 1.2, 1.0, 1.0);
-    B.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.05, 10, 28), this.m.trim), 0, 1.85, 1.36));
-    B.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.24, 24), this.m.glow), 0, 1.85, 1.365));
-  }
-
-  /** A wing: a white arm on a gold hub and six long navy blades that fold down or fan open. */
+  /** Two long navy blades per side with gold tips, hinged high on the back. */
   private buildWing(B: THREE.Group, s: number) {
     const mount = new THREE.Group();
-    mount.position.set(s * 0.55, 2.05, 1.3);
+    mount.position.set(s * 1.28, Y(8.75), 0.8);
     mount.scale.x = s;
     B.add(mount);
+    // Swept back behind the body when folded (so the blades show broad from the side), flat in flight.
+    const sweep = new THREE.Group();
+    mount.add(sweep);
     const pivot = new THREE.Group();
-    mount.add(pivot);
-    pivot.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.32, 18), this.m.trim), 0, 0, 0, Math.PI / 2, 0, 0));
-    pivot.add(this.at(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.36, 14), this.m.secondary), 0, 0, 0, Math.PI / 2, 0, 0));
-    const arm = this.rimmed(
-      [
-        [0, -0.28],
-        [2.4, -0.06],
-        [3.5, 0.22],
-        [3.75, 0.45],
-        [2.2, 0.4],
-        [0, 0.3],
-      ],
-      0.34,
-      'primary',
-      { pillow: 0.22 },
-      0.06,
-    );
-    pivot.add(this.at(arm, 0.1, 0, 0.06));
-    pivot.add(this.at(this.box(3.0, 0.16, 0.22, 'frame', 0.06), 1.7, -0.22, 0.0));
-    this.strip(pivot, [0.5, 0.2, 0.26], [3.3, 0.33, 0.26], 0.045);
-
-    const feathers: Feather[] = [];
-    const count = 6;
-    for (let i = 0; i < count; i++) {
+    sweep.add(pivot);
+    const blades: Blade[] = [];
+    const defs = [
+      // length, root width, z offset, folded and open angles below the arm
+      { L: 5.5, w: 0.95, z: 0.07, folded: 1.22, open: 0.5 },
+      { L: 4.8, w: 0.78, z: -0.07, folded: 1.27, open: 1.05 },
+    ];
+    defs.forEach((d, i) => {
+      const bp = new THREE.Group();
+      bp.position.set(0.25, 0, d.z);
+      pivot.add(bp);
       const fp = new THREE.Group();
-      fp.position.set(0.35 + i * 0.62, -0.05, -0.04 - i * 0.03);
-      pivot.add(fp);
-      const L = 3.0 + i * 0.75;
-      // Navy blade with a gold edge, and a white cover over its root.
-      const blade = this.rimmed(
-        [
-          [0, -0.2],
-          [L * 0.8, -0.3],
-          [L, 0],
-          [L * 0.82, 0.24],
-          [0, 0.18],
-        ],
-        0.09,
-        'secondary',
-        { curve: 0.12, curveAxis: 'y' },
-        0.07,
+      bp.add(fp);
+      const L = d.L;
+      const tip = L * 0.88;
+      const coded = new THREE.Group();
+      fp.add(coded);
+      // Navy plank: a long, gently tapering blade cut diagonally into a gold tip.
+      coded.add(
+        this.plate(
+          [
+            [0, -d.w * 0.42],
+            [tip, -d.w * 0.1],
+            [tip, d.w * 0.14],
+            [0, d.w * 0.4],
+          ],
+          0.16,
+          'wing',
+          0.06,
+        ),
       );
-      fp.add(blade);
-      const cover = this.plate(
-        [
-          [-0.1, -0.24],
-          [L * 0.28, -0.27],
-          [L * 0.33, 0],
-          [L * 0.26, 0.23],
-          [-0.1, 0.22],
-        ],
-        0.16,
-        'primary',
-        0.03,
-        { pillow: 0.2 },
+      coded.add(
+        this.plate(
+          [
+            [tip - 0.02, -d.w * 0.1],
+            [L, d.w * 0.04],
+            [tip - 0.02, d.w * 0.14],
+          ],
+          0.09,
+          'trim',
+          0.025,
+        ),
       );
-      fp.add(this.at(cover, 0, 0, 0.04));
-      if (i === count - 1) {
-        const tip = new THREE.Object3D();
-        tip.position.set(L, 0, 0);
-        fp.add(tip);
-        this.trailAnchors.push(tip);
+      // Gold leading edge along the outer side.
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(tip, d.w * 0.26), 0.06, 0.1), this.m.trim);
+      edge.position.set(tip / 2, d.w * 0.27 + 0.01, 0);
+      edge.rotation.z = Math.atan2(d.w * 0.14 - d.w * 0.4, tip);
+      coded.add(edge);
+      // Energy sheet trailing below the blade in flight.
+      fp.add(this.energyBlade(L * 0.95, 1.8, 0.35));
+      if (i === 0) {
+        const a = new THREE.Object3D();
+        a.position.set(L, 0, 0);
+        fp.add(a);
+        this.trailAnchors.push(a);
       }
-      const t = i / (count - 1);
-      // Angle below the arm: folded blades hang straight down the back, open ones fan out.
-      feathers.push({ pivot: fp, folded: 2.62 + t * 0.12, open: 2.0 - t * 1.15 });
-    }
-    this.wings.push({ pivot, side: s, feathers });
+      blades.push({ pivot: bp, twist: fp, folded: d.folded, open: d.open, coded, length: L });
+    });
+    this.wings.push({ sweep, pivot, side: s, blades });
   }
 
   /* --------------------------- paint & anim -------------------------- */
 
   setPaint(p: Paint) {
+    this.paint = p;
+    this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
+    this.wingModel?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
+    (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
     const g = this.m.glow as THREE.MeshStandardMaterial;
-    g.color.set(p.glow);
+    // A dark base under a moderate glow keeps the hue saturated instead of washing to white.
+    g.color.set(p.glow).multiplyScalar(0.3);
     g.emissive.set(p.glow);
-    (this.m.flame as THREE.MeshBasicMaterial).color.set(p.glow).lerp(new THREE.Color('#ffffff'), 0.45);
+    (this.m.flame as THREE.MeshBasicMaterial).color.set(p.glow).lerp(new THREE.Color('#ffffff'), 0.3);
+    (this.m.field as THREE.MeshBasicMaterial).color.set(p.glow);
     this.light.color.set(p.glow);
   }
 
@@ -816,14 +895,19 @@ export class Mech {
     this.t += dt;
     const k = (r: number) => Math.min(1, dt * r);
     const thrust = s.landed ? 0.05 : 0.25 + s.throttle * 0.75 + (s.boost ? 0.9 : 0);
-    (this.m.flame as THREE.MeshBasicMaterial).opacity = 0.35 + thrust * 0.4;
+    (this.m.flame as THREE.MeshBasicMaterial).opacity = 0.2 + thrust * 0.3;
+    // The energy sheets only light up in flight.
+    const field = this.m.field as THREE.MeshBasicMaterial;
+    field.opacity += ((s.landed ? 0 : 0.55 + thrust * 0.25) - field.opacity) * k(3);
     for (const f of this.flames) {
       const flicker = 0.85 + Math.sin(this.t * 60 + f.mesh.id) * 0.08 + Math.random() * 0.1;
       const len = Math.max(0.02, thrust * flicker);
       f.mesh.scale.set(f.size, f.size * len, f.size);
       f.mesh.position.set(f.exit.x, f.exit.y - 2 * f.size * len, f.exit.z);
     }
-    this.light.intensity = 12 + thrust * 40;
+    // The sculpted body is pale all over, so the underglow is kept faint or it turns it cyan.
+    const glowScale = this.model ? 0.2 : 1;
+    this.light.intensity += ((s.landed ? 0 : (12 + thrust * 40) * glowScale) - this.light.intensity) * k(3);
 
     const sweep = THREE.MathUtils.clamp((s.speed - 60) / 160, 0, 1);
     const targetSpread = s.landed ? 0 : s.boost ? 1.12 : 1 - sweep * 0.18;
@@ -831,28 +915,66 @@ export class Mech {
     const sp = this.spread;
     const open = Math.min(1, sp);
     for (const w of this.wings) {
-      // Raise the arm when folded; flex with pitch and roll in flight.
-      w.pivot.rotation.z = lerp(1.15, 0.5, open);
+      w.pivot.rotation.z = lerp(0.3, 0.5, open);
+      // Folded, the blades hang flat behind the back with their tips leaning back, so they show
+      // broad from behind and as a thin diagonal from the side.
+      w.sweep.rotation.y = lerp(0, -0.16, open);
+      w.sweep.rotation.x = lerp(-0.27, 0, open);
       const flex = -0.16 * open + s.pitchRate * 0.03 + w.side * s.rollRate * 0.05;
       w.pivot.rotation.y += (flex - w.pivot.rotation.y) * k(5);
-      w.feathers.forEach((f, i) => {
-        f.pivot.rotation.z = -(lerp(f.folded, f.open, sp) + Math.sin(this.t * 1.6 + i * 0.5) * 0.012 * open);
+      w.blades.forEach((b, i) => {
+        b.pivot.rotation.z = -(lerp(b.folded, b.open, sp) + Math.sin(this.t * 1.6 + i * 0.7) * 0.012 * open);
+        b.twist.rotation.x = lerp(0.75, 0, open);
       });
     }
 
     const lean = s.landed ? 0 : -1.35 - sweep * 0.12 + s.pitchRate * 0.06;
     this.body.rotation.x += (lean - this.body.rotation.x) * k(3);
+    // Counter-pitch the head in flight so the eyes look ahead instead of at the ground.
+    this.head.rotation.x = THREE.MathUtils.clamp(-this.body.rotation.x / 1.35, 0, 1.2) * 1.1 + 0.05;
+    this.head.rotation.y += ((s.landed ? 0.12 : 0) - this.head.rotation.y) * k(3);
     const bob = s.landed ? 0 : Math.sin(this.t * 1.7) * 0.08;
-    this.body.position.y += ((s.landed ? 6.25 : 0) + bob - this.body.position.y) * k(3);
+    this.body.position.y += ((s.landed ? LIFT : 0) + bob - this.body.position.y) * k(3);
     for (const leg of this.legs) {
-      leg.hip.rotation.x += ((s.landed ? 0 : 0.22 + sweep * 0.12) - leg.hip.rotation.x) * k(3);
-      leg.hip.rotation.z += ((s.landed ? leg.side * 0.03 : leg.side * 0.07) - leg.hip.rotation.z) * k(3);
-      leg.knee.rotation.x += ((s.landed ? -0.04 : -0.5 - sweep * 0.15) - leg.knee.rotation.x) * k(3);
+      // Standing: feet planted wide, thighs a little forward and shins back, so the knee leads,
+      // toes turned out (the mirror flips the turn).
+      const stand = leg.side < 0 ? 0.1 : 0.06;
+      leg.hip.rotation.x += ((s.landed ? stand : 0.05 - sweep * 0.05) - leg.hip.rotation.x) * k(3);
+      leg.hip.rotation.z += ((s.landed ? leg.side * 0.15 : leg.side * 0.06) - leg.hip.rotation.z) * k(3);
+      leg.knee.rotation.x += ((s.landed ? -0.27 : -0.15 - sweep * 0.05) - leg.knee.rotation.x) * k(3);
+      leg.foot.rotation.y += ((s.landed ? -0.4 : 0) - leg.foot.rotation.y) * k(3);
+      leg.foot.rotation.z += ((s.landed ? -0.2 : 0) - leg.foot.rotation.z) * k(3);
+      // In flight the toes point back along the leg.
+      leg.foot.rotation.x += ((s.landed ? 0.17 : -1.15) - leg.foot.rotation.x) * k(3);
     }
     for (const arm of this.arms) {
-      arm.shoulder.rotation.x += ((s.landed ? 0.05 : 0.1 + sweep * 0.08) - arm.shoulder.rotation.x) * k(3);
-      arm.shoulder.rotation.z += ((s.landed ? arm.side * 0.12 : arm.side * 0.26) - arm.shoulder.rotation.z) * k(3);
-      arm.elbow.rotation.x += ((s.landed ? 0.15 : 0.22) - arm.elbow.rotation.x) * k(3);
+      // In flight the arms lie back along the body; standing they hang a little out with soft elbows.
+      arm.shoulder.rotation.x += ((s.landed ? 0.04 : -0.2 - sweep * 0.06) - arm.shoulder.rotation.x) * k(3);
+      arm.shoulder.rotation.z += (arm.side * (s.landed ? 0.21 : 0.12) - arm.shoulder.rotation.z) * k(3);
+      arm.elbow.rotation.x += ((s.landed ? (arm.side < 0 ? 0.3 : 0.22) : 0.12) - arm.elbow.rotation.x) * k(3);
+    }
+    if (this.model) this.poseModel(this.model);
+  }
+
+  /**
+   * Drive the sculpted body's bones from the coded joints. The sculpt is already in a standing
+   * pose, so each bone takes the joint's offset from the coded standing pose.
+   */
+  private poseModel(m: MechModel) {
+    const b = m.bones;
+    b.head.rotation.set(this.head.rotation.x - 0.05, this.head.rotation.y * 0.5, 0);
+    for (const leg of this.legs) {
+      const i = leg.side < 0 ? 0 : 1;
+      const s = leg.side;
+      b.hip[i].rotation.set(leg.hip.rotation.x - (s < 0 ? 0.1 : 0.06), 0, leg.hip.rotation.z - s * 0.15);
+      b.knee[i].rotation.set(leg.knee.rotation.x + 0.27, 0, 0);
+      b.foot[i].rotation.set(leg.foot.rotation.x - 0.17, s * (leg.foot.rotation.y + 0.4), s * (leg.foot.rotation.z + 0.2));
+    }
+    for (const arm of this.arms) {
+      const i = arm.side < 0 ? 0 : 1;
+      const s = arm.side;
+      b.shoulder[i].rotation.set(arm.shoulder.rotation.x - 0.04, 0, arm.shoulder.rotation.z - s * 0.21);
+      b.elbow[i].rotation.set(arm.elbow.rotation.x - (s < 0 ? 0.3 : 0.22), 0, 0);
     }
   }
 }

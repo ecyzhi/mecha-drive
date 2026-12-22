@@ -123,8 +123,8 @@ varying vec2 vUv;
 // Two layers: a cloud sea whose rolling top rises into mounds, and sparse towering
 // cumulus high above the islands.
 const float SEA_BOT = -140.0;
-const float SEA_TOP = 340.0;
-const float CU_BOT = 1100.0;
+const float SEA_TOP = 560.0;
+const float CU_BOT = 950.0;
 const float CU_TOP = 2200.0;
 const float MAX_DIST = 15000.0;
 
@@ -148,20 +148,21 @@ float density(vec3 p, bool cheap) {
   float h, layer, coverage, scale, dens;
   if (p.y < (SEA_TOP + CU_BOT) * 0.5) {
     float w = weather(p.xz / 4200.0);
-    // The sea's top rolls between ~110 m and ~340 m.
-    float top = 110.0 + 230.0 * smoothstep(0.45, 0.95, w);
+    // The sea's top rolls between ~90 m and ~560 m: low valleys and heaped billows.
+    float w2 = vnoise(p.xz / 1300.0 + 17.0);
+    float top = 90.0 + 300.0 * smoothstep(0.4, 0.95, w) + 170.0 * smoothstep(0.55, 0.9, w2) * smoothstep(0.3, 0.6, w);
     h = (p.y - SEA_BOT) / (top - SEA_BOT);
     if (h >= 1.0) return 0.0;
     h = max(h, 0.0);
     layer = smoothstep(1.0, 0.35, h);
-    coverage = 0.66 + 0.24 * w;
+    coverage = 0.6 + 0.3 * w;
     scale = 1500.0;
-    dens = 0.03;
+    dens = 0.045;
   } else {
     h = (p.y - CU_BOT) / (CU_TOP - CU_BOT);
     if (h <= 0.0 || h >= 1.0) return 0.0;
     float w = weather(p.xz / 3000.0 + 31.0);
-    coverage = smoothstep(0.6, 0.88, w) * 0.85;
+    coverage = smoothstep(0.64, 0.92, w) * 0.85;
     if (coverage < 0.01) return 0.0;
     // Flat bases, rounded tops that shrink with height.
     layer = smoothstep(0.0, 0.07, h) * smoothstep(1.0, 0.35, h);
@@ -174,7 +175,7 @@ float density(vec3 p, bool cheap) {
   if (base <= 0.0) return 0.0;
   if (!cheap) {
     float detail = texture(uNoise, (p + wind * 1.6) / 300.0).g;
-    base = remap(base, detail * 0.35 * (1.0 - h * 0.3), 1.0, 0.0, 1.0);
+    base = remap(base, detail * 0.5 * (1.0 - h * 0.3), 1.0, 0.0, 1.0);
     // Keep a clear bubble around the camera so the mech never vanishes in a white-out.
     base *= smoothstep(18.0, 150.0, length(p - uCamPos));
   }
@@ -224,12 +225,14 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
         ls *= 1.8;
       }
       // Beer with a cheap multiple-scattering term, plus the powder darkening on edges.
-      float beer = max(exp(-od), exp(-od * 0.25) * 0.35);
+      // The scattered part picks up a cool sky tint, so shaded billows read blue-grey, not khaki.
+      float direct = exp(-od);
+      float ms = exp(-od * 0.25) * 0.2;
       float powder = 1.0 - exp(-d * 60.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
-      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 330.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
-      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.3) * (0.28 + 0.8 * hl);
-      vec3 sun = uSunColor * uCloudLit * 3.8 * beer * phase * mix(0.55, 1.0, powder);
+      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 500.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
+      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.45) * (0.26 + 0.7 * hl * hl);
+      vec3 sun = uCloudLit * 4.6 * phase * mix(0.55, 1.0, powder) * (uSunColor * direct + mix(uSunColor, vec3(0.78, 0.86, 1.0), 0.6) * ms);
       vec3 col = ambient + sun;
       float st = exp(-d * stepLen);
       // Energy-conserving integration (Hillaire).
@@ -305,6 +308,8 @@ void main() {
   vec4 scene = texture2D(tDiffuse, vUv);
   // One bad pixel would otherwise smear across the whole frame through bloom.
   if (any(isnan(scene.rgb)) || any(isinf(scene.rgb))) scene.rgb = vec3(0.0);
+  // Clamp specular hot spots (clearcoat glints of the sun) so bloom can't turn them into a glare.
+  scene.rgb = min(scene.rgb, vec3(4.0));
   float d0raw = texture2D(tDepth, vUv).x;
   float d0 = linearDepth(d0raw);
   vec2 p = vUv * uLowSize - 0.5;
@@ -445,14 +450,16 @@ void main() {
   for (int i = 0; i < 40; i++) {
     uv += delta;
     vec2 o = (uv - uSunUv) * vec2(uAspect, 1.0);
-    float near = smoothstep(0.16, 0.0, length(o));
+    float near = smoothstep(0.24, 0.0, length(o));
     illum += texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).a * near * decay;
-    decay *= 0.97;
+    decay *= 0.988;
   }
   illum /= 40.0;
+  // Square it so rays through gaps stand out from rays blocked by pillars, instead of a flat wash.
+  illum = illum * illum * 3.0;
   vec2 o = (vUv - uSunUv) * vec2(uAspect, 1.0);
-  float fall = 1.0 - smoothstep(0.0, 0.9, length(o));
-  gl_FragColor = vec4(base.rgb + uSunColor * illum * fall * uStrength, 1.0);
+  float fall = 1.0 - smoothstep(0.0, 1.1, length(o));
+  gl_FragColor = vec4(base.rgb + uSunColor * vec3(1.0, 0.95, 0.84) * illum * fall * uStrength, 1.0);
 }`;
 
 export class LightShaftPass extends Pass {

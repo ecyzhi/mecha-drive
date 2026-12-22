@@ -33,7 +33,7 @@ export function getRockMaterial(): THREE.MeshStandardMaterial {
       vertexColors: true,
       roughness: 0.95,
       metalness: 0.0,
-      flatShading: true,
+      flatShading: false,
     });
   }
   return rockMaterial;

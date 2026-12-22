@@ -14,11 +14,19 @@ const MODE_LABEL: Record<CameraMode, string> = {
 export class CameraRig {
   mode: CameraMode = 'chase';
   photo = false;
+  /** Title screen: frame the mech large, to the right of the logo. */
+  title = false;
+  /** Standing on the ground: show the mech from the front, at a three-quarter angle. */
+  landed = false;
   private orbitYaw = 0;
   private orbitPitch = 0;
   private zoom = 1;
   private readonly pos = new THREE.Vector3();
   private readonly look = new THREE.Vector3();
+  // Camera and aim point relative to the mech, smoothed in the mech's frame of motion so the
+  // camera doesn't fall further behind the faster it flies.
+  private readonly rel = new THREE.Vector3();
+  private readonly lookRel = new THREE.Vector3();
   private readonly upV = new THREE.Vector3(0, 1, 0);
   private initialized = false;
   private t = 0;
@@ -65,29 +73,37 @@ export class CameraRig {
     if (flatFwd.lengthSq() < 1e-4) flatFwd.set(0, 0, -1);
     flatFwd.normalize();
 
-    let dist = 21;
-    let height = 3.5;
+    // A little further back at speed, for a sense of pace.
+    let dist = 16 + clamp((speed - 80) / 220, 0, 1) * 3;
+    let height = 3;
     let lag = 6;
     if (this.mode === 'far') {
       dist = 55;
       height = 16;
       lag = 4;
     } else if (this.mode === 'close') {
-      dist = 15;
-      height = 4;
+      dist = 10;
+      height = 2.4;
       lag = 9;
     }
+    if (this.landed && this.mode !== 'far') {
+      dist = 13;
+      height = 2;
+      lag = 2.5;
+    }
     dist *= this.zoom;
-    height *= Math.sqrt(this.zoom);
+    // Standing: keep the eye near chest height at any zoom, rather than looking up from the knees.
+    height = this.landed && this.mode !== 'far' ? 6 - 4 * Math.min(1, this.zoom - 0.4) : height * Math.sqrt(this.zoom);
 
     // A slight three-quarter angle shows off the mech's silhouette.
-    let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0) + (this.mode === 'chase' || this.mode === 'close' ? 0.38 : 0);
+    let yaw = this.orbitYaw + (input.lookBack ? Math.PI : 0) + (this.mode === 'chase' || this.mode === 'close' ? 0.2 : 0);
+    if (this.landed && this.mode !== 'far') yaw += Math.PI - 0.55;
     let pitch = this.orbitPitch;
     if (this.mode === 'cinematic' && !this.photo) {
       yaw += 0.9 + Math.sin(this.t * 0.12) * 1.4;
       pitch += 0.15 + Math.sin(this.t * 0.07) * 0.2;
-      dist *= 1.6;
-      lag = 2;
+      dist *= this.title ? 1.5 : 1.6;
+      lag = this.title ? 14 : 2;
     }
 
     // Behind the mech, partly following its pitch.
@@ -103,14 +119,29 @@ export class CameraRig {
     if (g > -Infinity) desired.y = Math.max(desired.y, g + 3);
     desired.y = Math.max(desired.y, -20);
 
-    const lookAt = target.clone().addScaledVector(fwd, this.photo ? 0 : 12).add(new THREE.Vector3(0, 2, 0));
+    const lookAt = this.landed
+      ? target.clone().add(new THREE.Vector3(0, 5.8, 0))
+      : target.clone().addScaledVector(fwd, this.photo ? 0 : 12).add(new THREE.Vector3(0, 2, 0));
+    if (this.title) {
+      // Aim left of the mech so it sits in the right half of the frame, clear of the menu.
+      const right = target.clone().sub(desired).cross(new THREE.Vector3(0, 1, 0)).normalize();
+      lookAt.addScaledVector(right, -dist * 0.5).y += dist * 0.1;
+    }
     if (!this.initialized) {
-      this.pos.copy(desired);
-      this.look.copy(lookAt);
+      this.rel.subVectors(desired, target);
+      this.lookRel.subVectors(lookAt, target);
       this.initialized = true;
     }
-    this.pos.lerp(desired, damp(lag, dt));
-    this.look.lerp(lookAt, damp(12, dt));
+    // Swing round at a steady radius instead of cutting through the mech (e.g. when it lands
+    // and the camera moves from behind to in front).
+    const want = desired.clone().sub(target);
+    const kk = damp(lag, dt);
+    const radius = THREE.MathUtils.lerp(this.rel.length(), want.length(), kk);
+    this.rel.lerp(want, kk).setLength(radius);
+    this.lookRel.lerp(lookAt.clone().sub(target), damp(12, dt));
+    this.pos.copy(target).add(this.rel);
+    if (g > -Infinity) this.pos.y = Math.max(this.pos.y, groundAt(this.pos.x, this.pos.z) + 3);
+    this.look.copy(target).add(this.lookRel);
     // Keep a minimum distance so the camera never sits inside the mech when lagging.
     const toCam = this.pos.clone().sub(target);
     if (toCam.length() < dist * 0.55) this.pos.copy(target).add(toCam.setLength(dist * 0.55));
@@ -121,7 +152,7 @@ export class CameraRig {
     this.camera.up.copy(this.upV);
     this.camera.lookAt(this.look);
 
-    const fovTarget = 62 + clamp((speed - 80) / 220, 0, 1) * 14 + (boosting ? 6 : 0);
+    const fovTarget = 58 + clamp((speed - 80) / 220, 0, 1) * 14 + (boosting ? 6 : 0);
     this.camera.fov += (fovTarget - this.camera.fov) * damp(3, dt);
     this.camera.updateProjectionMatrix();
   }
