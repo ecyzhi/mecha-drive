@@ -44,8 +44,6 @@ function imageBytes(j, bin, i) {
   const ZR = 1024;
   const zone = new Uint8Array(ZR * ZR);
   const zoneAt = (x, y, z) => {
-    // The swept horns above the helmet are the concept's gold V antenna.
-    if (y > 0.447) return 6;
     if (y > 0.365) {
       // The eyes, and the forehead gem above them on the centre line.
       const eye = (Math.abs(x) < 0.034 && y < 0.393 && z > 0.05) || (Math.abs(x) < 0.014 && y < 0.418 && z > 0.05);
@@ -179,11 +177,6 @@ function imageBytes(j, bin, i) {
               const v = 0.2 + mx * 0.25;
               px[i] = v * 0.9 * 255; px[i + 1] = v * 0.93 * 255; px[i + 2] = v * 255;
               green = cyan = false;
-            }
-            if (zn === 6 && !cyan && mx > 0.35) {
-              const v = Math.min(1, 0.45 + mx * 0.5);
-              px[i] = v * 0.86 * 255; px[i + 1] = v * 0.66 * 255; px[i + 2] = v * 0.3 * 255;
-              green = false;
             }
             if (zn === 5 && !green && !cyan && s < 0.2 && mx > 0.5) {
               // White plates on the shoulder blades turn navy, keeping their shading.
