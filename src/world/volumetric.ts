@@ -511,8 +511,11 @@ uniform float uStrength;
 uniform vec3 uSunColor;
 varying vec2 vUv;
 void main() {
-  vec3 base = texture2D(tDiffuse, vUv).rgb;
-  gl_FragColor = vec4(base + uSunColor * vec3(1.0, 0.95, 0.84) * texture2D(tRays, vUv).r * uStrength, 1.0);
+  vec4 src = texture2D(tDiffuse, vUv);
+  // Open sky already has the sun's glow; adding rays there only washes it out. Keep the
+  // shafts mostly where they cross pillars, clouds and haze in front of the sky.
+  float onSky = src.a;
+  gl_FragColor = vec4(src.rgb + uSunColor * vec3(1.0, 0.95, 0.84) * texture2D(tRays, vUv).r * uStrength * mix(1.0, 0.3, onSky), 1.0);
 }`;
 
 export class LightShaftPass extends Pass {

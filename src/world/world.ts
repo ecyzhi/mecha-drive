@@ -9,7 +9,7 @@ import { createDistantRanges, type Peak } from './mountains';
 import { createTemple } from './temple';
 import { mergeStatic } from './merge';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { cliffSpots, createForest, createPillar, getPillarMaterial, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
+import { cliffSpots, createForest, createPillar, getPillarMaterial, pillarRockBlend, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
 
 export interface Landmark {
   id: string;
@@ -383,6 +383,7 @@ export function createWorld(seed = 1337): World {
     setDetail(density, lod) {
       // The rocks' outlines give coarse meshes away sooner than trees do.
       lodScale = Math.max(0.8, lod);
+      pillarRockBlend.value = lod < 0.5 ? 0 : 1;
       forest.setDetail(density, lod);
     },
     groundAt(x, z) {

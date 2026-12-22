@@ -68,10 +68,14 @@ vec3 kBump(vec3 surfPos, vec3 surfNorm, float h, float scale) {
  * vegetation on every upward ledge and hanging below the summit rim, deeper shade in
  * fissures and low down where the cloud sea swallows the light.
  */
+/** 1 blends two rock projections on the walls (smoother on diagonal faces); 0 uses one, for Low. */
+export const pillarRockBlend = { value: 1 };
+
 export function getPillarMaterial(): THREE.MeshStandardMaterial {
   if (pillarMat) return pillarMat;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRockBlend = pillarRockBlend;
     sh.uniforms.uRockLit = { value: new THREE.Color('#cfa77a') };
     sh.uniforms.uRockDark = { value: new THREE.Color('#4d3f33') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
@@ -97,6 +101,7 @@ uniform vec3 uGreenLit;
 uniform vec3 uGreenDark;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
+uniform float uRockBlend;
 float kHeight;
 ${KARST_NOISE_GLSL}
 // Rock pattern for one projection: streaks, strata, grain and water stains.
@@ -118,7 +123,8 @@ vec4 kRock(vec2 sp) {
   vec2 sp = n.y > 0.6 ? vKPos.xz : vec2(u, vKPos.y);
   // Walls blend the two side projections, so diagonal faces don't smear into vertical streaks.
   float bwR = smoothstep(0.3, 0.7, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
-  vec4 rk = n.y > 0.6 ? kRock(sp) : mix(kRock(vec2(vKPos.x, vKPos.y)), kRock(vec2(vKPos.z, vKPos.y)), bwR);
+  // Low quality keeps one projection: half the pattern work on phones.
+  vec4 rk = (n.y > 0.6 || uRockBlend < 0.5) ? kRock(sp) : mix(kRock(vec2(vKPos.x, vKPos.y)), kRock(vec2(vKPos.z, vKPos.y)), bwR);
   float streak = rk.x;
   float strata = rk.y;
   float grain = rk.z;
