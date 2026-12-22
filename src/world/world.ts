@@ -274,7 +274,11 @@ export function createWorld(seed = 1337): World {
     const pts = scatterOnIsland(isl, Math.round((isl.radius * isl.radius) / 140), 0.92, isl.seed * 13);
     addSpots(isl === shrine ? pts.filter((pt) => Math.hypot(pt.x - isl.x, pt.z - isl.z) > 150) : pts);
   }
-  for (const p of templeTrees) spots.push({ p, s: 0.8 + rand() * 0.3, conifer: false });
+  // Courtyard trees: small ornamental pines and blossom, scaled to the halls rather than the forest.
+  const blossom = new THREE.Color('#ffbfae');
+  templeTrees.forEach((p, i) =>
+    spots.push(i % 2 ? { p, s: 0.42 + rand() * 0.08, conifer: true } : { p, s: 0.38 + rand() * 0.08, conifer: false, color: blossom }),
+  );
   const forest = createForest(spots, 909);
   group.add(forest.group);
 

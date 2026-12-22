@@ -72,12 +72,12 @@ export function getPillarMaterial(): THREE.MeshStandardMaterial {
   if (pillarMat) return pillarMat;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRockLit = { value: new THREE.Color('#cdb491') };
-    sh.uniforms.uRockDark = { value: new THREE.Color('#695b4c') };
+    sh.uniforms.uRockLit = { value: new THREE.Color('#cfa77a') };
+    sh.uniforms.uRockDark = { value: new THREE.Color('#4d3f33') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
     sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
-    sh.uniforms.uGreenLit = { value: new THREE.Color('#7f9c3e') };
-    sh.uniforms.uGreenDark = { value: new THREE.Color('#2c4a24') };
+    sh.uniforms.uGreenLit = { value: new THREE.Color('#a2bd48') };
+    sh.uniforms.uGreenDark = { value: new THREE.Color('#25451f') };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vKPos;\nvarying vec3 vKNorm;')
       .replace(
@@ -126,9 +126,9 @@ ${KARST_NOISE_GLSL}`,
   float bw = smoothstep(0.25, 0.75, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
   up = smoothstep(0.5, 0.9, n.y + (kNoise(sp * 0.06) - 0.5) * 0.3);
   float hangN = mix(kFbm(spZ * vec2(0.03, 0.018) + 3.0), kFbm(spX * vec2(0.03, 0.018) + 3.0), bw);
-  float hang = smoothstep(220.0, 0.0, topDist) * smoothstep(0.3, 0.62, hangN);
+  float hang = smoothstep(300.0, 0.0, topDist) * smoothstep(0.28, 0.58, hangN);
   float clumpN = mix(kFbm(spZ * vec2(0.028, 0.02) + 9.0), kFbm(spX * vec2(0.028, 0.02) + 9.0), bw);
-  float clumps = smoothstep(0.5, 0.74, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
+  float clumps = smoothstep(0.49, 0.73, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
   float cover = clamp(max(up, max(hang, clumps * 0.85)), 0.0, 1.0);
   float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + kNoise(sp * 3.7) * 0.5;
   vec3 green = mix(uGreenDark, uGreenLit, clamp(kFbm(sp * 0.02 + 1.3) * 1.2 - 0.1 + leaf * 0.25, 0.0, 1.0));
@@ -392,6 +392,8 @@ export interface TreeSpot {
   p: THREE.Vector3;
   s: number;
   conifer: boolean;
+  /** Fixed foliage colour (courtyard blossom), instead of a random green. */
+  color?: THREE.Color;
 }
 
 /** Level of detail 0 is for trees close by, 1 for a few hundred metres off, 2 for specks. */
@@ -566,6 +568,7 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 500, viewD
           c.copy(k < 0.5 ? broadDark : broadMid).lerp(k < 0.5 ? broadMid : broadLit, rand());
           if (rand() < 0.06) c.lerp(autumn, 0.6);
         }
+        if (t.color) c.copy(t.color);
         mesh.setColorAt(i, c);
         center.add(t.p);
       });
