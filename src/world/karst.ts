@@ -155,6 +155,17 @@ ${KARST_NOISE_GLSL}`,
 }`,
       )
       .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+{
+  // Shade sides: cool sky light from above, warm bounce from below, and dark crevices,
+  // so walls turned from the sun read as shadow instead of a flat wash.
+  float skyFace = 0.5 + 0.5 * normalize(vKNorm).y;
+  vec3 amb = mix(vec3(1.0, 0.8, 0.62), vec3(0.7, 0.8, 1.0), skyFace);
+  reflectedLight.indirectDiffuse *= amb * mix(0.3, 0.85, vInfo.y);
+}`,
+      )
+      .replace(
         '#include <fog_fragment>',
         `{
   // The cloud sea swallows the foot of every pillar.

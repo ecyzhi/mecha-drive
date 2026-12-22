@@ -252,11 +252,11 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
       // Beer with a cheap multiple-scattering term, plus the powder darkening on edges.
       // The scattered part picks up a cool sky tint, so shaded billows read blue-grey, not khaki.
       float direct = exp(-od);
-      float ms = exp(-od * 0.25) * 0.2;
+      float ms = exp(-od * 0.3) * 0.17;
       float powder = 1.0 - exp(-d * 60.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
-      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 500.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
-      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.45) * (0.26 + 0.7 * hl * hl);
+      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 680.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
+      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.45) * (0.17 + 0.85 * hl * hl);
       vec3 sun = uCloudLit * 4.6 * phase * mix(0.55, 1.0, powder) * (uSunColor * direct + mix(uSunColor, vec3(0.78, 0.86, 1.0), 0.6) * ms);
       vec3 col = ambient + sun;
       float st = exp(-d * stepLen);
