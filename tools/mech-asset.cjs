@@ -37,6 +37,56 @@ function imageBytes(j, bin, i) {
   const idx = count < 65536 ? Uint16Array.from(idx32) : idx32;
 
   const texOf = (info) => j.textures[info.index].source;
+
+  // Where each texel sits on the body, from the triangles laid out in UV space (source units,
+  // facing +Z, about 1 tall). 0: no surface, 1: body, 2: helmet away from the eyes (no glow),
+  // 3: hip plates and shins, whose white plates get a gold rim where they meet the dark frame.
+  const ZR = 1024;
+  const zone = new Uint8Array(ZR * ZR);
+  const zoneAt = (x, y, z) => {
+    if (y > 0.365) {
+      const eye = Math.abs(x) < 0.034 && y < 0.393 && z > 0.05;
+      return eye ? 1 : 2;
+    }
+    // Shins: a gold line down the front-outer edge, curving from the knee's outside toward the
+    // front of the ankle guard, like the concept's. Angle 0 faces forward, positive is outward.
+    if (y > -0.36 && y < -0.17) {
+      const t = (y + 0.39) / 0.25;
+      const cx = 0.12 - 0.027 * t, cz = 0.04 * t;
+      const th = Math.atan2(Math.abs(x) - cx, z - cz);
+      const th0 = 0.25 + 0.75 * t;
+      if (Math.abs(th - th0) < 0.07) return 3;
+    }
+    return 1;
+  };
+  for (let t = 0; t < idx32.length; t += 3) {
+    const ia = idx32[t], ib = idx32[t + 1], ic = idx32[t + 2];
+    const ax = uv[ia * 2] * ZR, ay = uv[ia * 2 + 1] * ZR;
+    const bx = uv[ib * 2] * ZR, by = uv[ib * 2 + 1] * ZR;
+    const cx = uv[ic * 2] * ZR, cy = uv[ic * 2 + 1] * ZR;
+    const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+    if (Math.abs(den) < 1e-9) continue;
+    // One texel of margin so seams are covered too.
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx)) - 1), x1 = Math.min(ZR - 1, Math.ceil(Math.max(ax, bx, cx)) + 1);
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy)) - 1), y1 = Math.min(ZR - 1, Math.ceil(Math.max(ay, by, cy)) + 1);
+    for (let py = y0; py <= y1; py++) {
+      for (let px = x0; px <= x1; px++) {
+        const qx = px + 0.5, qy = py + 0.5;
+        let w0 = ((by - cy) * (qx - cx) + (cx - bx) * (qy - cy)) / den;
+        let w1 = ((cy - ay) * (qx - cx) + (ax - cx) * (qy - cy)) / den;
+        let w2 = 1 - w0 - w1;
+        const m = -1.2 / Math.max(1, Math.hypot(ax - bx, ay - by, 1));
+        if (w0 < m || w1 < m || w2 < m) continue;
+        w0 = Math.max(0, w0); w1 = Math.max(0, w1); w2 = Math.max(0, w2);
+        const sw = w0 + w1 + w2;
+        const P = (k) => (pos[ia * 3 + k] * w0 + pos[ib * 3 + k] * w1 + pos[ic * 3 + k] * w2) / sw;
+        const zz = zoneAt(P(0), P(1), P(2));
+        const o = py * ZR + px;
+        if (zz > zone[o] || zone[o] === 0) zone[o] = zone[o] === 2 && zz === 1 ? 1 : Math.max(zone[o], zz);
+      }
+    }
+  }
+  const zoneB64 = Buffer.from(zone).toString('base64');
   const baseI = texOf(mat.pbrMetallicRoughness.baseColorTexture);
   const ormI = texOf(mat.pbrMetallicRoughness.metallicRoughnessTexture);
   const nrmI = texOf(mat.normalTexture);
@@ -45,7 +95,10 @@ function imageBytes(j, bin, i) {
   const p = await b.newPage();
   const enc = (png, mode, q, size) =>
     p.evaluate(
-      async ({ data, mode, q, size }) => {
+      async ({ data, mode, q, size, zoneB64, ZR }) => {
+        const zb = atob(zoneB64);
+        const zone = new Uint8Array(zb.length);
+        for (let k = 0; k < zb.length; k++) zone[k] = zb.charCodeAt(k);
         const img = new Image();
         img.src = 'data:image/png;base64,' + data;
         await img.decode();
@@ -56,6 +109,8 @@ function imageBytes(j, bin, i) {
         const d = g.getImageData(0, 0, c.width, c.height);
         const px = d.data;
         const mask = new Uint8ClampedArray(px.length);
+        const W = c.width;
+        const zoneOf = (i) => { const pi = i / 4; const x = pi % W, y = (pi / W) | 0; return zone[((y * ZR / W) | 0) * ZR + ((x * ZR / W) | 0)]; };
         if (mode !== 'plain') {
           for (let i = 0; i < px.length; i += 4) {
             const r = px[i] / 255, gg = px[i + 1] / 255, bb = px[i + 2] / 255;
@@ -65,9 +120,16 @@ function imageBytes(j, bin, i) {
             if (dlt) h = mx === r ? ((gg - bb) / dlt) % 6 : mx === gg ? (bb - r) / dlt + 2 : (r - gg) / dlt + 4;
             h = (h * 60 + 360) % 360;
             // From 65: yellow-green bleeds round the core too (gold trim sits near 40).
-            const green = h > 65 && h < 170 && s > 0.35 && mx > 0.25;
+            const zn = zoneOf(i);
+            let green = h > 65 && h < 170 && s > 0.35 && mx > 0.25;
             const pink = h > 290 && h < 345 && s > 0.18 && mx > 0.35;
-            const cyan = h >= 170 && h < 205 && s > 0.45 && mx > 0.45;
+            let cyan = h >= 170 && h < 205 && s > 0.45 && mx > 0.45;
+            if ((green || cyan || (h > 150 && h < 215 && s > 0.12 && mx > 0.35)) && zn === 2) {
+              // Glow bled onto the helmet's sides: paint it back to pearl.
+              const v = 0.62 + mx * 0.3;
+              px[i] = v * 0.96 * 255; px[i + 1] = v * 0.96 * 255; px[i + 2] = v * 255;
+              green = cyan = false;
+            }
             if (green) {
               // The back core: keep the shading, swap the hue to the cyan glow.
               const v = Math.min(1, mx * 1.05);
@@ -95,6 +157,11 @@ function imageBytes(j, bin, i) {
               const k = 1 + ((target / mx) - 1) * f;
               px[i] = Math.min(255, px[i] * k); px[i + 1] = Math.min(255, px[i + 1] * k); px[i + 2] = Math.min(255, px[i + 2] * k);
             }
+            if (zn === 3 && !green && !cyan && !navy && s < 0.2 && mx > 0.5) {
+              // Gold rim along the edge of the white plate, as in the concept.
+              const v = Math.min(1, 0.55 + mx * 0.45);
+              px[i] = v * 0.86 * 255; px[i + 1] = v * 0.68 * 255; px[i + 2] = v * 0.32 * 255;
+            }
             if (green || cyan) {
               const e = Math.min(255, mx * 255 * 1.1);
               mask[i] = mask[i + 1] = mask[i + 2] = e;
@@ -113,7 +180,7 @@ function imageBytes(j, bin, i) {
         };
         return { img: out(px, size), mask: mode === 'plain' ? null : out(mask, 1024) };
       },
-      { data: png.toString('base64'), mode, q, size },
+      { data: png.toString('base64'), mode, q, size, zoneB64, ZR },
     );
   const base = await enc(imageBytes(j, bin, baseI), 'cores', 0.9, 2048);
   const orm = await enc(imageBytes(j, bin, ormI), 'plain', 0.9, 1024);
