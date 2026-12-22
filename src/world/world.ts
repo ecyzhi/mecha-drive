@@ -252,6 +252,8 @@ export function createWorld(seed = 1337): World {
 
   const ruins = createRuins(5);
   ruins.position.set(shrine.x, shrine.heightAt(shrine.x, shrine.z) - 2, shrine.z);
+  // The shrine's stone floor (a 6 m slab centred 1 m up, 126 m across at the top) is ground too.
+  const shrineFloor = { x: shrine.x, z: shrine.z, top: ruins.position.y + 4, r: 110 * 1.15 };
   const altar = ruins.getObjectByName('altar')!;
   group.add(mergeStatic(ruins, (o) => o === altar));
 
@@ -413,6 +415,7 @@ export function createWorld(seed = 1337): World {
         const h = isl.heightAt(x, z);
         if (h > best) best = h;
       }
+      if (Math.hypot(x - shrineFloor.x, z - shrineFloor.z) < shrineFloor.r) best = Math.max(best, shrineFloor.top);
       return best;
     },
   };
