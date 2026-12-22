@@ -62,6 +62,9 @@ function imageBytes(j, bin, i) {
     // Above that the heel's top band shares its heights with the guard's rim: zone 9 turns only
     // its navy texels charcoal, so the white guard keeps its colour.
     if (Math.abs(x) > 0.07 && y < -0.40 && z <= 0.03) return 9;
+    // Pauldrons: gold along the lower lip of the shoulder armour, as on the concept: where its
+    // surface turns under (normals tipping down), so the line follows the plate's own edge.
+    if (Math.abs(x) > 0.13 && y > 0.235 && y < 0.33 && ny < -0.25 && ny > -0.75) return 3;
     // Shins: a single gold line on the upper shin, running diagonally down from the outer side
     // under the knee to the front, like the concept's. Angle 0 faces forward, positive is outward.
     if (y > -0.27 && y < -0.165) {
