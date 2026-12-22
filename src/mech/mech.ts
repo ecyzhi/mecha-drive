@@ -225,24 +225,25 @@ export class Mech {
   }
 
   /**
-   * Parts the sculpt lacks: three thin white rods swept up and back from the helmet, and a
-   * white spike rising up and out from each pauldron, as on the concept. They ride the head
-   * and torso bones, so they move with the body.
+   * Parts the sculpt lacks: two thin gold horns on the brow, and a white spike carrying on
+   * outward from each pauldron, as on the concept. They ride the head and torso bones, so they
+   * move with the body.
    */
   private addConceptDetails(m: MechModel) {
     // Each set is one mesh (one draw call), placed in its bone's frame.
     const at = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx: number, ry: number, rz: number) =>
       g.clone().applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
-    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => {
-      const mesh = new THREE.Mesh(mergeGeometries(parts), this.m.primary);
+    const addMat = (bone: THREE.Bone, mat: THREE.Material, parts: THREE.BufferGeometry[]) => {
+      const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
       mesh.position.copy(bone.userData.abs as THREE.Vector3).negate();
       mesh.castShadow = true;
       bone.add(mesh);
     };
-    // Needle-thin and pointed, rising from the crown and leaning back only a little, so they
-    // clear the backpack when the head tilts back in flight.
-    const rod = new THREE.CylinderGeometry(0.006, 0.035, 1.05, 6).translate(0, 0.525, 0);
-    add(m.bones.head, [-0.42, 0, 0.42].map((a) => at(rod, a * 0.2, 3.08, 0.2, 0.38, 0, -a * 0.85)));
+    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => addMat(bone, this.m.primary, parts);
+    // Two thin gold horns rise from the brow between the sculpt's white ones, as on the concept.
+    // From the front of the helmet they clear the backpack when the head tilts back in flight.
+    const horn = new THREE.ConeGeometry(0.045, 0.9, 6).translate(0, 0.45, 0);
+    addMat(m.bones.head, this.m.trim, [-1, 1].map((s) => at(horn, s * 0.07, 3.15, -0.9, 0.35, 0, -s * 0.2)));
     // Each spike carries on outward from the pauldron, about 25 degrees above level, its base
     // buried in the armour.
     const spike = new THREE.ConeGeometry(0.17, 1.3, 4).translate(0, 0.65, 0);
