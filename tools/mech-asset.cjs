@@ -64,8 +64,9 @@ function imageBytes(j, bin, i) {
             let h = 0;
             if (dlt) h = mx === r ? ((gg - bb) / dlt) % 6 : mx === gg ? (bb - r) / dlt + 2 : (r - gg) / dlt + 4;
             h = (h * 60 + 360) % 360;
-            const green = h > 85 && h < 170 && s > 0.35 && mx > 0.25;
-            const pink = h > 270 && h < 345 && s > 0.18 && mx > 0.35;
+            // From 65: yellow-green bleeds round the core too (gold trim sits near 40).
+            const green = h > 65 && h < 170 && s > 0.35 && mx > 0.25;
+            const pink = h > 290 && h < 345 && s > 0.18 && mx > 0.35;
             const cyan = h >= 170 && h < 205 && s > 0.45 && mx > 0.45;
             if (green) {
               // The back core: keep the shading, swap the hue to the cyan glow.
@@ -77,12 +78,14 @@ function imageBytes(j, bin, i) {
               const v = 0.35 + mx * 0.3;
               px[i] = v * 0.17 * 255; px[i + 1] = v * 0.24 * 255; px[i + 2] = v * 0.55 * 255;
             }
-            const navy = !green && !pink && h > 205 && h < 260 && s > 0.3 && bb > r + 0.05;
+            const navy = !green && !pink && h > 205 && h < 290 && s > 0.3 && bb > r + 0.05;
             if (navy) {
               // The sculpt's navy reads near black in game light; lift it toward the concept's.
               const k = Math.min(1.3, 0.3 / Math.max(mx, 0.05));
               const kk = Math.max(1, k);
-              px[i] = Math.min(255, px[i] * kk); px[i + 1] = Math.min(255, px[i + 1] * kk); px[i + 2] = Math.min(255, px[i + 2] * kk);
+              // Pin the hue to the concept's navy: some bakes drift violet.
+              const v = Math.min(1, mx * kk);
+              px[i] = v * 0.42 * 255; px[i + 1] = v * 0.54 * 255; px[i + 2] = v * 255;
             }
             if (!green && !pink && !navy && !cyan && s < 0.14 && mx > 0.42) {
               // Pearl armour: the bake leaves grey blotches on the white plates. Pull mid greys

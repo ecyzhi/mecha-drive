@@ -208,7 +208,7 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 **Sculpted body.** The body, arms, legs and head are a textured mesh, `public/mech/mech.glb` (60K triangles, about 4 MB). The wings, thrusters, flames, energy sheets and underglow stay coded. Until the GLB loads, or if it fails, the coded body (`shell`) shows instead. `Mech.ready` resolves once the swap is done; `tools/turnaround.ts` awaits it.
 
 How the GLB was made, all on the owner's PC (RTX 4060 Ti):
-1. `tools/comfy/qwen21_edit.json` (Qwen Image 2.1 Edit, already installed) takes the owner's concept sheet (`mech-concept-turnaround.png`, not in the repo) and redraws it without wings as straight front, left-profile and back views (seed 1234, 1536x768 out). This keeps the concept's own design; text-to-image sheets (`mech_4view.json`, z_image_turbo) kept inventing high heels, skirts and horns.
+1. `tools/comfy/qwen21_edit.json` (Qwen Image 2.1 Edit, already installed), then `tools/comfy/qwen21_refine.json` on its output, takes the owner's concept sheet (`mech-concept-turnaround.png`, not in the repo) and redraws it without wings as straight front, left-profile and back views (seed 1234, 1536x768 out). This keeps the concept's own design; text-to-image sheets (`mech_4view.json`, z_image_turbo) kept inventing high heels, skirts and horns.
 2. The three figures are scaled by 4/3 and laid out on a 4096x1024 sheet as front, left, back, right (right = left mirrored), 1024 px per view, figure about 880 px tall. Put it in ComfyUI's input folder (on the owner's install `ComfyUI-Shared/input`) as `mech-4view-sheet-v3.png`.
 3. `tools/comfy/pixal3d_mech_api.json` (Pixal3D multi-view, TRELLIS.2 decoders; about 8.7 GB of models) builds the textured mesh, decimated to 60K faces with 2K baked textures. It is API format on purpose: comfy-cli's conversion of the UI template drops the `ImageCropV2` crop boxes and feeds the default 512 px corner crop for all four views.
 4. `node tools/mech-asset.cjs <raw.glb> public/mech/mech.glb` re-encodes the textures as JPEG, lifts the navy, turns green or pink glows cyan (pink is painted navy) and bakes an emissive mask for the core and eyes.
@@ -301,7 +301,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The texture still has dark streaks on the back of the calves. The sculpt's skirt is longer than the concept's and its heels are high; regenerate the sheet to change design details rather than editing the mesh.
+1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The body was regenerated from a refined sheet (`tools/comfy/qwen21_refine.json`: shorter hip armour, clean calves, sleek head on a thin neck); its heels are still high. The sculpt's back core bakes as a soft blob, so the coded ring core is kept on top of it. Regenerate the sheet to change design details rather than editing the mesh.
 2. **Cloud noise at half resolution.** Static jitter shows as very faint grain on cloud edges. The clouds are now cheap enough to try more steps or a larger buffer before temporal accumulation.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.

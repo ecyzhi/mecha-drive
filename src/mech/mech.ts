@@ -125,6 +125,8 @@ export class Mech {
   private readonly legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; side: number }[] = [];
   private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
   private readonly head = new THREE.Group();
+  /** The ringed back core, kept over the sculpt's backpack once it loads. */
+  private core?: THREE.Group;
   /** The coded body, shown until the sculpted model has loaded (and if it fails to). */
   private readonly shell = new THREE.Group();
   /** Thrusters sit on the back; moved out onto the sculpted backpack once it loads. */
@@ -196,6 +198,11 @@ export class Mech {
     }
     // The sculpted backpack carries the wing roots, so the coded housings go.
     this.wingRoots.removeFromParent();
+    // The sculpt's core bakes as a soft cyan blob; set the crisp coded ring on its face.
+    if (this.core) {
+      this.body.add(this.core);
+      this.core.position.z = 0.9;
+    }
     if (this.paint) this.setPaint(this.paint);
   }
 
@@ -613,6 +620,7 @@ export class Mech {
   /** The back: a ringed cyan core on the navy back, a gold chevron below, and two thrusters. */
   private buildBack(B: THREE.Group) {
     const core = new THREE.Group();
+    this.core = core;
     core.position.set(0, Y(7.75), 1.0);
     core.scale.set(0.9, 0.9, 1.6);
     B.add(core);
