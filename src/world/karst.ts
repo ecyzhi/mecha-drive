@@ -32,6 +32,8 @@ export interface Pillar {
   topAt(x: number, z: number): number;
   /** Radius of the summit rim at an angle. */
   rimRadius(a: number): number;
+  /** Coarser versions of the mesh for the distance: same vertices, fewer triangles. */
+  lods: THREE.BufferGeometry[];
   /** A point on the cliff face at an angle and height (world space). */
   wallPoint(a: number, y: number): THREE.Vector3;
 }
@@ -240,7 +242,6 @@ export function createPillar(spec: PillarSpec): Pillar {
 
   const pos: number[] = [];
   const info: number[] = [];
-  const idx: number[] = [];
   for (let i = 0; i <= rows; i++) {
     const t = i / rows;
     // Rows bunch up near the top so the shoulder is smooth.
@@ -254,20 +255,10 @@ export function createPillar(spec: PillarSpec): Pillar {
       info.push(top - y, 1 - fissure(a, y) * 0.75);
     }
   }
-  for (let i = 0; i < rows; i++) {
-    for (let j = 0; j < radial; j++) {
-      const a = i * radial + j;
-      const b = i * radial + ((j + 1) % radial);
-      const c = (i + 1) * radial + j;
-      const d = (i + 1) * radial + ((j + 1) % radial);
-      idx.push(a, c, b, b, c, d);
-    }
-  }
   // Summit plateau: rings from the rim inward.
   const capRings = Math.max(5, Math.round(radius / 22));
   const rimStart = rows * radial;
   const topRow = pos.slice(rimStart * 3);
-  const capStart = pos.length / 3;
   for (let k = 1; k <= capRings; k++) {
     const r01 = 1 - k / capRings;
     for (let j = 0; j < radial; j++) {
@@ -278,23 +269,37 @@ export function createPillar(spec: PillarSpec): Pillar {
       info.push(-h, 1);
     }
   }
-  for (let k = 0; k < capRings; k++) {
-    const ra = k === 0 ? rimStart : capStart + (k - 1) * radial;
-    const rb = capStart + k * radial;
-    for (let j = 0; j < radial; j++) {
-      const a = ra + j;
-      const b = ra + ((j + 1) % radial);
-      const c = rb + j;
-      const d = rb + ((j + 1) % radial);
-      idx.push(a, c, b, b, c, d);
+  // Wall rows and summit rings are one grid of vertices, so a coarser mesh is the same grid
+  // with rows and columns skipped (always keeping the rim and the centre).
+  const grid = (step: number) => {
+    const rs: number[] = [];
+    for (let i = 0; i < rows; i += step) rs.push(i);
+    for (let k = 0; k < capRings; k += step) rs.push(rows + k);
+    rs.push(rows + capRings);
+    const idx: number[] = [];
+    for (let i = 0; i + 1 < rs.length; i++) {
+      const lo = rs[i] * radial;
+      const hi = rs[i + 1] * radial;
+      for (let j = 0; j < radial; j += step) {
+        const n = j + step >= radial ? 0 : j + step;
+        idx.push(lo + j, hi + j, lo + n, lo + n, hi + j, hi + n);
+      }
     }
-  }
+    return idx;
+  };
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('aInfo', new THREE.Float32BufferAttribute(info, 2));
-  geo.setIndex(idx);
+  geo.setIndex(grid(1));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
+  const lods = [2, 4].map((step) => {
+    const g = new THREE.BufferGeometry();
+    g.attributes = geo.attributes;
+    g.boundingSphere = geo.boundingSphere;
+    g.setIndex(grid(step));
+    return g;
+  });
   const mesh = new THREE.Mesh(geo, getPillarMaterial());
   mesh.position.set(x, 0, z);
   mesh.castShadow = true;
@@ -323,6 +328,9 @@ export function createPillar(spec: PillarSpec): Pillar {
       return radius * minOutline * (1 + 0.45 * Math.pow(1 - t, 3)) + radius * Math.abs(lean) * 0.5;
     },
     summitAt(px: number, pz: number) {
+      // Asked for every pillar several times a frame, so rule out the far ones cheaply.
+      const reach = radius * (2.2 + Math.abs(lean));
+      if (Math.abs(px - x) > reach || Math.abs(pz - z) > reach) return -Infinity;
       return topAt(px, pz);
     },
   };
@@ -331,7 +339,7 @@ export function createPillar(spec: PillarSpec): Pillar {
     const r = radiusAtY(a, y);
     return new THREE.Vector3(x + Math.cos(a) * r + leanX * lt, y, z + Math.sin(a) * r + leanZ * lt);
   };
-  return { spec, mesh, peak, topAt, rimRadius: (a: number) => radiusAtY(a, top - 0.01), wallPoint };
+  return { spec, mesh, lods, peak, topAt, rimRadius: (a: number) => radiusAtY(a, top - 0.01), wallPoint };
 }
 
 /** Random points on a pillar's summit, away from the rim. */
@@ -386,7 +394,8 @@ export interface TreeSpot {
   conifer: boolean;
 }
 
-function canopyGeometry(): THREE.BufferGeometry {
+/** Level of detail 0 is for trees close by, 1 for a few hundred metres off, 2 for specks. */
+function canopyGeometry(lod: number): THREE.BufferGeometry {
   // A clump of rounded blobs, with normals bent outward from the tree centre so it shades
   // like one soft crown; vertex colour darkens the underside (ambient occlusion).
   const parts: THREE.BufferGeometry[] = [];
@@ -397,20 +406,29 @@ function canopyGeometry(): THREE.BufferGeometry {
     [0.6, 12.4, -0.8, 3.6],
     [-1.0, 7.2, 3.0, 3.4],
   ];
-  for (const [bx, by, bz, br] of blobs) {
-    const g = new THREE.IcosahedronGeometry(br, 1);
-    g.translate(bx, by, bz);
-    parts.push(g);
+  if (lod === 2) {
+    parts.push(new THREE.OctahedronGeometry(6.6, 0).scale(1, 0.95, 1).translate(0, 9, 0));
+    parts.push(new THREE.OctahedronGeometry(5.2, 0).rotateY(0.8).translate(0, 10.6, 0));
+  } else {
+    for (const [bx, by, bz, br] of blobs) {
+      // The coarse blobs are a touch bigger, so a tree keeps its size when it switches.
+      const g = lod ? new THREE.IcosahedronGeometry(br * 1.12, 0) : new THREE.IcosahedronGeometry(br, 1);
+      g.translate(bx, by, bz);
+      parts.push(g);
+    }
   }
-  const trunk = new THREE.CylinderGeometry(0.45, 0.8, 7, 5, 1, true).translate(0, 3.5, 0);
-  parts.push(trunk);
+  if (lod === 0) parts.push(new THREE.CylinderGeometry(0.45, 0.8, 7, 5, 1, true).translate(0, 3.5, 0));
   const merged = mergeGeos(parts);
   bendNormals(merged, new THREE.Vector3(0, 9, 0), 0.65, 4, 15);
   return merged;
 }
 
-function coniferGeometry(): THREE.BufferGeometry {
-  const parts = [
+function coniferGeometry(lod: number): THREE.BufferGeometry {
+  const parts = lod === 2 ? [new THREE.ConeGeometry(4.2, 15.5, 5, 1, true).translate(0, 10.8, 0)] : lod === 1 ? [
+    new THREE.ConeGeometry(4.6, 9, 6, 1, true).translate(0, 7.5, 0),
+    new THREE.ConeGeometry(3.6, 8, 6, 1, true).translate(0, 11.5, 0),
+    new THREE.ConeGeometry(2.4, 6, 5, 1, true).translate(0, 15.5, 0),
+  ] : [
     new THREE.ConeGeometry(4.6, 9, 8, 1, true).translate(0, 7.5, 0),
     new THREE.ConeGeometry(3.6, 8, 8, 1, true).translate(0, 11.5, 0),
     new THREE.ConeGeometry(2.4, 6, 7, 1, true).translate(0, 15.5, 0),
@@ -495,14 +513,16 @@ export interface Forest {
   group: THREE.Group;
   /** Hide chunks far from the camera. */
   update(camera: THREE.Camera): void;
-  setDensity(fraction: number): void;
+  /** How many trees to draw (0 to 1), and how far the detailed ones reach (1 = High). */
+  setDetail(density: number, lod: number): void;
 }
 
-export function createForest(spots: TreeSpot[], seed: number, chunk = 700, viewDist = 6500): Forest {
+export function createForest(spots: TreeSpot[], seed: number, chunk = 500, viewDist = 6500): Forest {
   const rand = mulberry32(seed);
   const group = new THREE.Group();
-  const broad = canopyGeometry();
-  const conifer = coniferGeometry();
+  const broad = [0, 1, 2].map(canopyGeometry);
+  const conifer = [0, 1, 2].map(coniferGeometry);
+  let lodScale = 1;
   const mat = getFoliageMaterial();
   const buckets = new Map<string, TreeSpot[]>();
   for (const s of spots) {
@@ -511,7 +531,7 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 700, viewD
     if (!b) buckets.set(key, (b = []));
     b.push(s);
   }
-  const chunks: { mesh: THREE.InstancedMesh; center: THREE.Vector3; total: number }[] = [];
+  const chunks: { mesh: THREE.InstancedMesh; geos: THREE.BufferGeometry[]; center: THREE.Vector3; total: number }[] = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const e = new THREE.Euler();
@@ -532,7 +552,7 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 700, viewD
         const j = Math.floor(rand() * (i + 1));
         [items[i], items[j]] = [items[j], items[i]];
       }
-      const mesh = new THREE.InstancedMesh(kind ? conifer : broad, mat, items.length);
+      const mesh = new THREE.InstancedMesh((kind ? conifer : broad)[0], mat, items.length);
       const center = new THREE.Vector3();
       items.forEach((t, i) => {
         e.set((rand() - 0.5) * 0.18, rand() * Math.PI * 2, (rand() - 0.5) * 0.18);
@@ -554,16 +574,21 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 700, viewD
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       group.add(mesh);
-      chunks.push({ mesh, center, total: items.length });
+      chunks.push({ mesh, geos: kind ? conifer : broad, center, total: items.length });
     }
   }
   return {
     group,
     update(camera) {
-      for (const ch of chunks) ch.mesh.visible = ch.center.distanceTo(camera.position) < viewDist;
+      for (const ch of chunks) {
+        const d = ch.center.distanceTo(camera.position);
+        ch.mesh.visible = d < viewDist;
+        ch.mesh.geometry = ch.geos[d < 900 * lodScale ? 0 : d < 2200 * lodScale ? 1 : 2];
+      }
     },
-    setDensity(f) {
-      for (const ch of chunks) ch.mesh.count = Math.max(1, Math.round(ch.total * f));
+    setDetail(density, lod) {
+      lodScale = lod;
+      for (const ch of chunks) ch.mesh.count = Math.max(1, Math.round(ch.total * density));
     },
   };
 }

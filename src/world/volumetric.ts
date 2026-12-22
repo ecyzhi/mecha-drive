@@ -98,11 +98,45 @@ export function createCloudNoise(size = 64): THREE.Data3DTexture {
 /* Raymarched cloud pass                                                */
 /* ------------------------------------------------------------------ */
 
+/** Side of the square of world the weather map covers: the flight area plus the march distance. */
+const WEATHER_SIZE = 49000;
+
+/**
+ * Where clouds form never changes, so it is drawn once into a texture instead of being worked
+ * out from noise at every step of every ray (and every step toward the sun).
+ * R = height of the cloud sea's top / 560 m, G = its coverage, B = coverage of the cumulus.
+ */
+const weatherFrag = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
+}
+float weather(vec2 p) {
+  return vnoise(p) * 0.6 + vnoise(p * 2.3 + 7.0) * 0.3 + vnoise(p * 5.1 + 3.0) * 0.1;
+}
+void main() {
+  vec2 p = (vUv - 0.5) * ${WEATHER_SIZE.toFixed(1)};
+  float w = weather(p / 4200.0);
+  // The sea's top rolls between ~90 m and ~560 m: low valleys and heaped billows.
+  float w2 = vnoise(p / 1300.0 + 17.0);
+  float top = 90.0 + 300.0 * smoothstep(0.4, 0.95, w) + 170.0 * smoothstep(0.55, 0.9, w2) * smoothstep(0.3, 0.6, w);
+  float cumulus = smoothstep(0.64, 0.92, weather(p / 3000.0 + 31.0)) * 0.85;
+  gl_FragColor = vec4(top / 560.0, 0.6 + 0.3 * w, cumulus, 1.0);
+}`;
+
 const cloudFrag = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
 uniform sampler2D tDepth;
 uniform sampler3D uNoise;
+uniform sampler2D uWeather;
 uniform mat4 uInvProj;
 uniform mat4 uCamWorld;
 uniform vec3 uCamPos;
@@ -128,41 +162,28 @@ const float CU_BOT = 950.0;
 const float CU_TOP = 2200.0;
 const float MAX_DIST = 15000.0;
 
-float hash12(vec2 p) {
-  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-  p3 += dot(p3, p3.yzx + 33.33);
-  return fract((p3.x + p3.y) * p3.z);
-}
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p); vec2 f = fract(p); vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash12(i), hash12(i + vec2(1, 0)), u.x), mix(hash12(i + vec2(0, 1)), hash12(i + vec2(1, 1)), u.x), u.y);
-}
-float weather(vec2 p) {
-  return vnoise(p) * 0.6 + vnoise(p * 2.3 + 7.0) * 0.3 + vnoise(p * 5.1 + 3.0) * 0.1;
-}
 float remap(float v, float a, float b, float c, float d) { return c + (v - a) * (d - c) / (b - a); }
 
-float density(vec3 p, bool cheap) {
+// above returns how far p is over the cloud sea's top, so rays can stride across clear air.
+float density(vec3 p, bool cheap, out float above) {
   vec3 wind = vec3(uTime * 6.0, 0.0, uTime * 2.5);
   float h, layer, coverage, scale, dens;
+  above = 0.0;
+  vec4 weather = texture(uWeather, p.xz / ${WEATHER_SIZE.toFixed(1)} + 0.5);
   if (p.y < (SEA_TOP + CU_BOT) * 0.5) {
-    float w = weather(p.xz / 4200.0);
-    // The sea's top rolls between ~90 m and ~560 m: low valleys and heaped billows.
-    float w2 = vnoise(p.xz / 1300.0 + 17.0);
-    float top = 90.0 + 300.0 * smoothstep(0.4, 0.95, w) + 170.0 * smoothstep(0.55, 0.9, w2) * smoothstep(0.3, 0.6, w);
+    float top = weather.r * 560.0;
     h = (p.y - SEA_BOT) / (top - SEA_BOT);
-    if (h >= 1.0) return 0.0;
+    if (h >= 1.0) { above = p.y - top; return 0.0; }
     h = max(h, 0.0);
     layer = smoothstep(1.0, 0.35, h);
-    coverage = 0.6 + 0.3 * w;
+    coverage = weather.g;
     scale = 1500.0;
     dens = 0.045;
   } else {
     h = (p.y - CU_BOT) / (CU_TOP - CU_BOT);
     if (h <= 0.0 || h >= 1.0) return 0.0;
-    float w = weather(p.xz / 3000.0 + 31.0);
-    coverage = smoothstep(0.64, 0.92, w) * 0.85;
+    coverage = weather.b;
     if (coverage < 0.01) return 0.0;
     // Flat bases, rounded tops that shrink with height.
     layer = smoothstep(0.0, 0.07, h) * smoothstep(1.0, 0.35, h);
@@ -212,7 +233,8 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
     budget--;
     stepLen = max(uMinStep, t * uStepK);
     vec3 p = ro + rd * t;
-    float d = density(p, false);
+    float above;
+    float d = density(p, false, above);
     if (d > 0.0) {
       if (firstHit < 0.0) firstHit = t;
       // Light march toward the sun.
@@ -221,7 +243,8 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
       float ls = 40.0;
       for (int j = 0; j < 5; j++) {
         lp += uSunDir * ls;
-        od += density(lp, true) * ls;
+        od += density(lp, true, above) * ls;
+        if (od > 14.0) break; // no light left to lose
         ls *= 1.8;
       }
       // Beer with a cheap multiple-scattering term, plus the powder darkening on edges.
@@ -239,7 +262,7 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
       light += trans * col * (1.0 - st);
       trans *= st;
     }
-    t += d > 0.0 ? stepLen : stepLen * 1.8;
+    t += d > 0.0 ? stepLen : max(stepLen * 1.8, above * 0.6);
   }
 }
 
@@ -339,19 +362,24 @@ export class CloudPass extends Pass {
   readonly material: THREE.ShaderMaterial;
   private readonly composite: THREE.ShaderMaterial;
   private readonly lowRT: THREE.WebGLRenderTarget;
+  private readonly weatherRT: THREE.WebGLRenderTarget;
+  private weatherReady = false;
   private scale = 0.5;
   private width = 1;
   private height = 1;
 
-  constructor(private readonly camera: THREE.PerspectiveCamera, noise: THREE.Data3DTexture) {
+  /** `noise` is only called when clouds are first drawn: it takes a while, and Low never needs it. */
+  constructor(private readonly camera: THREE.PerspectiveCamera, private readonly noise: () => THREE.Data3DTexture) {
     super();
+    this.weatherRT = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, depthBuffer: false });
     this.material = new THREE.ShaderMaterial({
       vertexShader: quadVert,
       fragmentShader: cloudFrag,
       uniforms: {
         ...atmosphereUniforms,
         tDepth: { value: null },
-        uNoise: { value: noise },
+        uNoise: { value: null },
+        uWeather: { value: this.weatherRT.texture },
         uInvProj: { value: new THREE.Matrix4() },
         uCamWorld: { value: new THREE.Matrix4() },
         uCamPos: { value: new THREE.Vector3() },
@@ -380,6 +408,10 @@ export class CloudPass extends Pass {
     this.quad = new FullScreenQuad(this.material);
   }
 
+  get materials(): THREE.Material[] {
+    return [this.material, this.composite];
+  }
+
   /** Step budget per pixel, how fast steps grow with distance, and the cloud buffer's resolution scale. */
   setQuality(steps: number, stepK: number, scale: number) {
     this.material.uniforms.uSteps.value = steps;
@@ -398,7 +430,9 @@ export class CloudPass extends Pass {
   }
 
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    if (!this.weatherReady) this.bakeWeather(renderer);
     const u = this.material.uniforms;
+    u.uNoise.value ??= this.noise();
     u.tDepth.value = readBuffer.depthTexture;
     u.uInvProj.value.copy(this.camera.projectionMatrixInverse);
     u.uCamWorld.value.copy(this.camera.matrixWorld);
@@ -418,10 +452,20 @@ export class CloudPass extends Pass {
     this.quad.render(renderer);
   }
 
+  private bakeWeather(renderer: THREE.WebGLRenderer) {
+    const mat = new THREE.ShaderMaterial({ vertexShader: quadVert, fragmentShader: weatherFrag, depthTest: false, depthWrite: false });
+    this.quad.material = mat;
+    renderer.setRenderTarget(this.weatherRT);
+    this.quad.render(renderer);
+    mat.dispose();
+    this.weatherReady = true;
+  }
+
   dispose() {
     this.material.dispose();
     this.composite.dispose();
     this.lowRT.dispose();
+    this.weatherRT.dispose();
     this.quad.dispose();
   }
 }
@@ -435,13 +479,9 @@ const raysFrag = /* glsl */ `
 uniform sampler2D tDiffuse;
 uniform vec2 uSunUv;
 uniform float uAspect;
-uniform float uStrength;
-uniform vec3 uSunColor;
 varying vec2 vUv;
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
-  vec4 base = texture2D(tDiffuse, vUv);
-  if (uStrength <= 0.0) { gl_FragColor = vec4(base.rgb, 1.0); return; }
   // Walk toward the sun, collecting open sky (alpha) close to the sun disc.
   vec2 delta = (uSunUv - vUv) / 40.0;
   vec2 uv = vUv + delta * ign(gl_FragCoord.xy);
@@ -459,12 +499,26 @@ void main() {
   illum = illum * illum * 3.0;
   vec2 o = (vUv - uSunUv) * vec2(uAspect, 1.0);
   float fall = 1.0 - smoothstep(0.0, 1.1, length(o));
-  gl_FragColor = vec4(base.rgb + uSunColor * vec3(1.0, 0.95, 0.84) * illum * fall * uStrength, 1.0);
+  gl_FragColor = vec4(illum * fall);
+}`;
+
+const raysAddFrag = /* glsl */ `
+uniform sampler2D tDiffuse;
+uniform sampler2D tRays;
+uniform float uStrength;
+uniform vec3 uSunColor;
+varying vec2 vUv;
+void main() {
+  vec3 base = texture2D(tDiffuse, vUv).rgb;
+  gl_FragColor = vec4(base + uSunColor * vec3(1.0, 0.95, 0.84) * texture2D(tRays, vUv).r * uStrength, 1.0);
 }`;
 
 export class LightShaftPass extends Pass {
   private readonly quad: FullScreenQuad;
   private readonly material: THREE.ShaderMaterial;
+  private readonly add: THREE.ShaderMaterial;
+  /** The rays are soft, so they are gathered at half resolution. */
+  private readonly raysRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false });
   private readonly v = new THREE.Vector3();
   strength = 0.6;
 
@@ -477,6 +531,16 @@ export class LightShaftPass extends Pass {
         tDiffuse: { value: null },
         uSunUv: { value: new THREE.Vector2(0.5, 0.5) },
         uAspect: { value: 1 },
+      },
+      depthTest: false,
+      depthWrite: false,
+    });
+    this.add = new THREE.ShaderMaterial({
+      vertexShader: quadVert,
+      fragmentShader: raysAddFrag,
+      uniforms: {
+        tDiffuse: { value: null },
+        tRays: { value: this.raysRT.texture },
         uStrength: { value: 1 },
         uSunColor: atmosphereUniforms.uSunColor,
       },
@@ -484,6 +548,14 @@ export class LightShaftPass extends Pass {
       depthWrite: false,
     });
     this.quad = new FullScreenQuad(this.material);
+  }
+
+  get materials(): THREE.Material[] {
+    return [this.material, this.add];
+  }
+
+  setSize(width: number, height: number) {
+    this.raysRT.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
   }
 
   render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
@@ -496,13 +568,24 @@ export class LightShaftPass extends Pass {
     const facing = p.z < 1 ? 1 : 0;
     const off = Math.max(Math.abs(p.x), Math.abs(p.y));
     u.uAspect.value = this.camera.aspect;
-    u.uStrength.value = this.strength * facing * (1 - THREE.MathUtils.smoothstep(off, 1.0, 1.8));
+    const strength = this.strength * facing * (1 - THREE.MathUtils.smoothstep(off, 1.0, 1.8));
+    // With the sun out of view there is nothing to add: leave the frame where it is.
+    this.needsSwap = strength > 0;
+    if (!this.needsSwap) return;
+    this.quad.material = this.material;
+    renderer.setRenderTarget(this.raysRT);
+    this.quad.render(renderer);
+    this.add.uniforms.tDiffuse.value = readBuffer.texture;
+    this.add.uniforms.uStrength.value = strength;
+    this.quad.material = this.add;
     renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
     this.quad.render(renderer);
   }
 
   dispose() {
     this.material.dispose();
+    this.add.dispose();
+    this.raysRT.dispose();
     this.quad.dispose();
   }
 }

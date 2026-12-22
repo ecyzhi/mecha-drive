@@ -140,7 +140,8 @@ export class Mech {
   private spread = 1;
   private t = 0;
 
-  constructor() {
+  /** `prepare` gets each sculpted part ready for the GPU before it is swapped in, so the swap doesn't stutter. */
+  constructor(prepare: (part: THREE.Mesh) => Promise<void> = () => Promise.resolve()) {
     this.m = {
       // Glossy pearl white with a soft clearcoat; kept low so backlit sun glints don't bloom.
       primary: new THREE.MeshPhysicalMaterial({ color: '#c8ccd1', roughness: 0.3, metalness: 0.05, clearcoat: 0.1, clearcoatRoughness: 0.4 }),
@@ -171,10 +172,10 @@ export class Mech {
     const base = import.meta.env.BASE_URL;
     this.ready = Promise.all([
       loadMechModel(`${base}mech/mech.glb`, 10, LIFT)
-        .then((m) => this.useModel(m))
+        .then((m) => prepare(m.mesh).then(() => this.useModel(m)))
         .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e)),
       loadWingModel(`${base}mech/wings.glb`)
-        .then((w) => this.useWings(w))
+        .then((w) => prepare(new THREE.Mesh(w.geometry, w.material)).then(() => this.useWings(w)))
         .catch((e) => console.warn('Sculpted wings failed to load; keeping the coded ones.', e)),
     ]).then(() => undefined);
   }
@@ -183,7 +184,8 @@ export class Mech {
   private useModel(m: MechModel) {
     this.model = m;
     this.body.add(m.mesh);
-    this.shell.visible = false;
+    // The coded body is hundreds of meshes; take it out so nothing walks through it each frame.
+    this.shell.removeFromParent();
     // Out onto the backpack, which stands further back than the coded one.
     this.thrusters.position.set(0, -0.2, 0.32);
     for (const w of this.wings) {
@@ -193,7 +195,7 @@ export class Mech {
       mount.position.z = 1.3;
     }
     // The sculpted backpack carries the wing roots, so the coded housings go.
-    this.wingRoots.visible = false;
+    this.wingRoots.removeFromParent();
     if (this.paint) this.setPaint(this.paint);
   }
 
@@ -202,7 +204,7 @@ export class Mech {
     this.wingModel = w;
     for (const wing of this.wings)
       for (const b of wing.blades) {
-        b.coded.visible = false;
+        b.coded.removeFromParent();
         const m = new THREE.Mesh(w.geometry, w.material);
         m.scale.set(b.length, b.length * 0.85, b.length);
         m.castShadow = true;
