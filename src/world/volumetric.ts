@@ -104,7 +104,7 @@ const WEATHER_SIZE = 49000;
 /**
  * Where clouds form never changes, so it is drawn once into a texture instead of being worked
  * out from noise at every step of every ray (and every step toward the sun).
- * R = height of the cloud sea's top / 560 m, G = its coverage, B = coverage of the cumulus.
+ * R = height of the cloud sea's top / 760 m, G = its coverage, B = coverage of the cumulus.
  */
 const weatherFrag = /* glsl */ `
 precision highp float;
@@ -124,11 +124,13 @@ float weather(vec2 p) {
 void main() {
   vec2 p = (vUv - 0.5) * ${WEATHER_SIZE.toFixed(1)};
   float w = weather(p / 4200.0);
-  // The sea's top rolls between ~90 m and ~560 m: low valleys and heaped billows.
+  // The sea's top rolls between ~90 m and ~770 m: low valleys, heaped billows and towers.
   float w2 = vnoise(p / 1300.0 + 17.0);
   float top = 90.0 + 300.0 * smoothstep(0.4, 0.95, w) + 170.0 * smoothstep(0.55, 0.9, w2) * smoothstep(0.3, 0.6, w);
+  // Billowing towers a few hundred metres across, heaped up between the pillars.
+  top += 210.0 * smoothstep(0.68, 0.95, vnoise(p / 420.0 + 5.0)) * smoothstep(0.25, 0.55, w);
   float cumulus = smoothstep(0.64, 0.92, weather(p / 3000.0 + 31.0)) * 0.85;
-  gl_FragColor = vec4(top / 560.0, 0.6 + 0.3 * w, cumulus, 1.0);
+  gl_FragColor = vec4(top / 760.0, 0.6 + 0.3 * w, cumulus, 1.0);
 }`;
 
 const cloudFrag = /* glsl */ `
@@ -157,7 +159,7 @@ varying vec2 vUv;
 // Two layers: a cloud sea whose rolling top rises into mounds, and sparse towering
 // cumulus high above the islands.
 const float SEA_BOT = -140.0;
-const float SEA_TOP = 560.0;
+const float SEA_TOP = 760.0;
 const float CU_BOT = 950.0;
 const float CU_TOP = 2200.0;
 const float MAX_DIST = 15000.0;
@@ -172,7 +174,7 @@ float density(vec3 p, bool cheap, out float above) {
   above = 0.0;
   vec4 weather = texture(uWeather, p.xz / ${WEATHER_SIZE.toFixed(1)} + 0.5);
   if (p.y < (SEA_TOP + CU_BOT) * 0.5) {
-    float top = weather.r * 560.0;
+    float top = weather.r * 760.0;
     h = (p.y - SEA_BOT) / (top - SEA_BOT);
     if (h >= 1.0) { above = p.y - top; return 0.0; }
     h = max(h, 0.0);
@@ -250,11 +252,11 @@ void march(vec3 ro, vec3 rd, vec2 span, float sceneDist, float jitter, inout vec
       // Beer with a cheap multiple-scattering term, plus the powder darkening on edges.
       // The scattered part picks up a cool sky tint, so shaded billows read blue-grey, not khaki.
       float direct = exp(-od);
-      float ms = exp(-od * 0.25) * 0.2;
+      float ms = exp(-od * 0.3) * 0.17;
       float powder = 1.0 - exp(-d * 60.0);
       // Sky light reaches the tops of each layer far more than the valleys between them.
-      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 500.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
-      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.45) * (0.26 + 0.7 * hl * hl);
+      float hl = p.y < CU_BOT ? clamp((p.y + 40.0) / 680.0, 0.0, 1.0) : clamp((p.y - CU_BOT) / (CU_TOP - CU_BOT), 0.0, 1.0);
+      vec3 ambient = mix(uCloudShade, mix(uHorizon, uZenith, 0.4), 0.45) * (0.17 + 0.85 * hl * hl);
       vec3 sun = uCloudLit * 4.6 * phase * mix(0.55, 1.0, powder) * (uSunColor * direct + mix(uSunColor, vec3(0.78, 0.86, 1.0), 0.6) * ms);
       vec3 col = ambient + sun;
       float st = exp(-d * stepLen);
@@ -490,15 +492,15 @@ void main() {
   for (int i = 0; i < 40; i++) {
     uv += delta;
     vec2 o = (uv - uSunUv) * vec2(uAspect, 1.0);
-    float near = smoothstep(0.24, 0.0, length(o));
+    float near = smoothstep(0.3, 0.0, length(o));
     illum += texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).a * near * decay;
     decay *= 0.988;
   }
   illum /= 40.0;
   // Square it so rays through gaps stand out from rays blocked by pillars, instead of a flat wash.
-  illum = illum * illum * 3.0;
+  illum = illum * illum * illum * 9.0;
   vec2 o = (vUv - uSunUv) * vec2(uAspect, 1.0);
-  float fall = 1.0 - smoothstep(0.0, 1.1, length(o));
+  float fall = 1.0 - smoothstep(0.0, 1.3, length(o));
   gl_FragColor = vec4(illum * fall);
 }`;
 
@@ -509,8 +511,11 @@ uniform float uStrength;
 uniform vec3 uSunColor;
 varying vec2 vUv;
 void main() {
-  vec3 base = texture2D(tDiffuse, vUv).rgb;
-  gl_FragColor = vec4(base + uSunColor * vec3(1.0, 0.95, 0.84) * texture2D(tRays, vUv).r * uStrength, 1.0);
+  vec4 src = texture2D(tDiffuse, vUv);
+  // Open sky already has the sun's glow; adding rays there only washes it out. Keep the
+  // shafts mostly where they cross pillars, clouds and haze in front of the sky.
+  float onSky = src.a;
+  gl_FragColor = vec4(src.rgb + uSunColor * vec3(1.0, 0.95, 0.84) * texture2D(tRays, vUv).r * uStrength * mix(1.0, 0.3, onSky), 1.0);
 }`;
 
 export class LightShaftPass extends Pass {

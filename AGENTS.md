@@ -142,7 +142,7 @@ tools/mech-asset.cjs  Converts the raw Pixal3D GLB into public/mech/mech.glb (JP
 - **Weather map:** where clouds form (sea height, coverage) is baked once into a 1024² texture covering 49 km (`weatherFrag`). Working it out from noise at every step cost 8 to 18 ms a frame. Change cloud placement there, not in `density`.
 - Rays over the cloud sea stride by their height above it (`above`), so clear air is cheap.
 - **Two layers:**
-  - Cloud sea: from y = −140 up to a top that rolls between about 110 and 340 m.
+  - Cloud sea: from y = −140 up to a top that rolls between about 90 and 770 m, with billowing towers a few hundred metres across heaped between the pillars.
   - Cumulus: 1100 to 2200 m, sparse.
 - **Lighting:**
   - 5-step light march toward the sun.
@@ -208,10 +208,10 @@ The script needs Playwright and Chromium. Chromium runs WebGL2 on SwiftShader wi
 **Sculpted body.** The body, arms, legs and head are a textured mesh, `public/mech/mech.glb` (60K triangles, about 4 MB). The wings, thrusters, flames, energy sheets and underglow stay coded. Until the GLB loads, or if it fails, the coded body (`shell`) shows instead. `Mech.ready` resolves once the swap is done; `tools/turnaround.ts` awaits it.
 
 How the GLB was made, all on the owner's PC (RTX 4060 Ti):
-1. `tools/comfy/qwen21_edit.json` (Qwen Image 2.1 Edit, already installed) takes the owner's concept sheet (`mech-concept-turnaround.png`, not in the repo) and redraws it without wings as straight front, left-profile and back views (seed 1234, 1536x768 out). This keeps the concept's own design; text-to-image sheets (`mech_4view.json`, z_image_turbo) kept inventing high heels, skirts and horns.
+1. `tools/comfy/qwen21_edit.json` (Qwen Image 2.1 Edit, already installed), then `tools/comfy/qwen21_refine.json` on its output, takes the owner's concept sheet (`mech-concept-turnaround.png`, not in the repo) and redraws it without wings as straight front, left-profile and back views (seed 1234, 1536x768 out). This keeps the concept's own design; text-to-image sheets (`mech_4view.json`, z_image_turbo) kept inventing high heels, skirts and horns.
 2. The three figures are scaled by 4/3 and laid out on a 4096x1024 sheet as front, left, back, right (right = left mirrored), 1024 px per view, figure about 880 px tall. Put it in ComfyUI's input folder (on the owner's install `ComfyUI-Shared/input`) as `mech-4view-sheet-v3.png`.
 3. `tools/comfy/pixal3d_mech_api.json` (Pixal3D multi-view, TRELLIS.2 decoders; about 8.7 GB of models) builds the textured mesh, decimated to 60K faces with 2K baked textures. It is API format on purpose: comfy-cli's conversion of the UI template drops the `ImageCropV2` crop boxes and feeds the default 512 px corner crop for all four views.
-4. `node tools/mech-asset.cjs <raw.glb> public/mech/mech.glb` re-encodes the textures as JPEG, lifts the navy, turns green or pink glows cyan (pink is painted navy) and bakes an emissive mask for the core and eyes.
+4. `node tools/mech-asset.cjs <raw.glb> public/mech/mech.glb` re-encodes the textures as JPEG, lifts the navy, turns green or pink glows cyan (pink is painted navy) and bakes an emissive mask for the core and eyes. It also maps each texel to its place on the body (from the triangles in UV space) to paint stray glow on the helmet back to pearl and draw a gold line down each shin; the zones are in `zoneAt`, in source units, so re-measure them if the GLB is regenerated.
 
 **Sculpted wings.** `public/mech/wings.glb` (16K triangles) is a wing pair made the same way: `tools/comfy/qwen21_wing_edit.json` asks Qwen Image 2.1 Edit for the wings alone (front, edge-on and back) from a winged, straightened copy of the concept; that sheet is laid out as front, side, back, side mirrored (`wing-4view-sheet.png`) and run through the Pixal3D graph with `DecimateMesh` at 16000. `loadWingModel` keeps the +x blade, puts its root at the origin and its tip on +x at length 1, and `Mech.useWings` swaps it in for each coded blade (scaled to the blade's length; the coded blade stays as the fallback). Textures for both go through `tools/mech-asset.cjs`, which also evens out grey blotches on the pearl armour.
 
@@ -279,7 +279,7 @@ Units are metres. Y is up and the start faces north (−Z).
 **Scenery**
 - **Temple summit:**
   - A flat-topped pillar at (0, −600), 620 m high, radius 235.
-  - The temple faces south. Its front terrace sits on the south rim (`rimRadius(π/2) × 1.1`) so the battered retaining wall shows on the cliff. The group is scaled 1.3. A waterfall pours off the west side.
+  - The temple faces south. Its front terrace sits on the south rim (`rimRadius(π/2)`); past the rim, the 32 m retaining wall's foot shows as a slab floating over the drop. The group is scaled 1.3. A waterfall pours off the west side.
 - **Stone forest** (`karst.ts`): the bridged summits east of the temple, a ring of massive pillars, up to 30 random clusters of 3 to 9 pillars capped below the tour route, and 110 low-detail pillars at 9.8 to 16.3 km. Pillar feet start at y = −420 and fade into mist under the cloud sea.
 - **Bridges** link the temple to the first bridged summit and the summits to each other.
 - **Forests:** trees cover every summit, some cling to cliff faces, and courtyard trees come from `createTemple().trees`. They are one chunked instanced forest (`createForest`).
@@ -301,7 +301,7 @@ Units are metres. Y is up and the start faces north (−Z).
 
 ## 9. Known gaps and good next steps
 
-1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The texture still has dark streaks on the back of the calves. The sculpt's skirt is longer than the concept's and its heels are high; regenerate the sheet to change design details rather than editing the mesh.
+1. **Mech fidelity.** The body and wing blades are now sculpted GLBs (section 7). The body was regenerated from a refined sheet (`tools/comfy/qwen21_refine.json`: shorter hip armour, clean calves, sleek head on a thin neck); its heels are still high. The sculpt's back core bakes as a soft blob, so the coded ring core is kept on top of it. Regenerate the sheet to change design details rather than editing the mesh.
 2. **Cloud noise at half resolution.** Static jitter shows as very faint grain on cloud edges. The clouds are now cheap enough to try more steps or a larger buffer before temporal accumulation.
 3. **Bridges have no collision**, and the temple and landmarks don't either. You can fly through them.
 4. **Islands still use flat-shaded vertex colours.** The granite peaks already use per-pixel shading. Islands and grass could get the same treatment: grass colour noise, rock strata on the undersides, wind-blown grass cards on the tops.

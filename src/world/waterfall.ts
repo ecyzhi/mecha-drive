@@ -24,12 +24,20 @@ float n1(vec2 p) {
 }
 void main() {
   float y = vUv.y * uLength * 0.02;
-  float streak = n1(vec2(vUv.x * 18.0, y * 0.6 + uTime * 2.2));
-  streak = 0.55 * streak + 0.45 * n1(vec2(vUv.x * 40.0, y * 1.3 + uTime * 3.4));
-  float edge = smoothstep(0.0, 0.25, vUv.x) * smoothstep(1.0, 0.75, vUv.x);
-  float fadeBottom = smoothstep(0.0, 0.35, vUv.y);
-  float a = edge * fadeBottom * (0.45 + 0.55 * streak);
-  vec3 col = mix(vec3(0.62, 0.78, 0.86), vec3(1.0), streak);
+  // Lower down the fall breaks up into spray: softer, wider, whiter and thinner.
+  float spray = smoothstep(0.75, 0.15, vUv.y);
+  // The sides waver and fray instead of running as two ruled lines.
+  float wob = (n1(vec2(y * 0.25, uTime * 0.4)) - 0.5) * 0.12 * (0.4 + spray);
+  float x = vUv.x + wob;
+  float fray = n1(vec2(x * 9.0, y * 0.5 + uTime * 1.6));
+  float streak = n1(vec2(x * 18.0, y * 0.6 + uTime * 2.2));
+  streak = 0.55 * streak + 0.45 * n1(vec2(x * 40.0, y * 1.3 + uTime * 3.4));
+  float soft = 0.2 + 0.25 * spray + 0.12 * fray;
+  float edge = smoothstep(0.0, soft, x) * smoothstep(1.0, 1.0 - soft, x);
+  float fadeBottom = smoothstep(0.0, 0.3, vUv.y);
+  streak = mix(streak, 0.5 + 0.3 * fray, spray * 0.7);
+  float a = edge * fadeBottom * (0.45 + 0.55 * streak) * mix(1.0, 0.55, spray);
+  vec3 col = mix(vec3(0.62, 0.78, 0.86), vec3(1.0), clamp(streak + spray * 0.4, 0.0, 1.0));
   col *= 0.8 + 0.3 * max(uSunDir.y, 0.2);
   col = applyAtmosphere(col, vWorldPos, cameraPosition);
   gl_FragColor = vec4(col, a * 0.85);
@@ -60,7 +68,7 @@ export function createWaterfall(top: THREE.Vector3, outward: THREE.Vector3, widt
   for (let i = 0; i < pos.count; i++) {
     const t = 0.5 - pos.getY(i); // 0 at top, 1 at bottom
     const out = Math.sqrt(t) * Math.min(60, length * 0.08);
-    pos.setXYZ(i, pos.getX(i) * (1 + t * 0.6), -t * length, out);
+    pos.setXYZ(i, pos.getX(i) * (1 + t * t * 3.5), -t * length, out);
   }
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);

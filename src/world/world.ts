@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mulberry32 } from '../core/noise';
+import { fbm2, mulberry32 } from '../core/noise';
 import { buildIsland, scatterOnIsland, type Island, type IslandSpec } from './island';
 import { createWaterfall } from './waterfall';
 import { createCrystals, createHaloArch, createRuins } from './landmarks';
@@ -9,7 +9,7 @@ import { createDistantRanges, type Peak } from './mountains';
 import { createTemple } from './temple';
 import { mergeStatic } from './merge';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { cliffSpots, createForest, createPillar, getPillarMaterial, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
+import { cliffSpots, createForest, createPillar, getPillarMaterial, pillarRockBlend, scatterOnPillar, type Forest, type Pillar, type PillarSpec, type TreeSpot } from './karst';
 
 export interface Landmark {
   id: string;
@@ -163,7 +163,7 @@ export function createWorld(seed = 1337): World {
   }
 
   // The temple sits on the summit's south rim, its front wall dropping down the cliff.
-  const templeFront = templePillar.rimRadius(Math.PI / 2) * 1.1;
+  const templeFront = templePillar.rimRadius(Math.PI / 2) * 1.0;
   const templeScale = 1.6;
   const temple = createTemple(templeFront / templeScale);
   temple.group.scale.setScalar(templeScale);
@@ -203,7 +203,7 @@ export function createWorld(seed = 1337): World {
     const a = bridgeIslands[i];
     const b = bridgeIslands[i + 1];
     const pa = rimPoint(a, new THREE.Vector3(b.x, b.y, b.z));
-    bridges.add(createBridge(pa, rimPoint(b, pa), 11));
+    bridges.add(createBridge(pa, rimPoint(b, pa), 14));
   }
   group.add(mergeStatic(bridges));
 
@@ -265,16 +265,26 @@ export function createWorld(seed = 1337): World {
     const dz = z - TEMPLE.z;
     return Math.abs(dx) < 88 * templeScale && dz > (-temple.depth - 8) * templeScale;
   };
+  // Summits: woods in clumps with sunny meadow clearings between them, not an even carpet.
+  const woods = (pt: THREE.Vector3) => fbm2(pt.x * 0.011, pt.z * 0.011, 3, 4242) > 0.45;
   for (const p of pillars) {
-    addSpots(scatterOnPillar(p, 8, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined));
-    addSpots(cliffSpots(p, p.spec.seed * 17 + 3).filter((_, i) => i % 3 === 0), 0.75);
+    addSpots(scatterOnPillar(p, 6.5, p.spec.seed * 31 + 5, p === templePillar ? templeClear : undefined).filter(woods));
+    // Round shrubs on the cliff faces: lone dark cones read as specks floating off the rock.
+    for (const pt of cliffSpots(p, p.spec.seed * 17 + 3).filter((_, i) => i % 3 === 0)) {
+      spots.push({ p: pt, s: (0.6 + Math.pow(rand(), 1.4) * 1.0) * 0.75, conifer: false });
+      rand(); // keep the seeded sequence, so later random placement is unchanged
+    }
   }
   for (const isl of islands) {
     if (isl === crystal) continue;
     const pts = scatterOnIsland(isl, Math.round((isl.radius * isl.radius) / 140), 0.92, isl.seed * 13);
     addSpots(isl === shrine ? pts.filter((pt) => Math.hypot(pt.x - isl.x, pt.z - isl.z) > 150) : pts);
   }
-  for (const p of templeTrees) spots.push({ p, s: 0.8 + rand() * 0.3, conifer: false });
+  // Courtyard trees: small ornamental pines and blossom, scaled to the halls rather than the forest.
+  const blossom = new THREE.Color('#ffbfae');
+  templeTrees.forEach((p, i) =>
+    spots.push(i % 2 ? { p, s: 0.42 + rand() * 0.08, conifer: true } : { p, s: 0.38 + rand() * 0.08, conifer: false, color: blossom }),
+  );
   const forest = createForest(spots, 909);
   group.add(forest.group);
 
@@ -290,7 +300,7 @@ export function createWorld(seed = 1337): World {
       group.add(createWaterfall(top, out, width, -40));
     }
   };
-  group.add(createWaterfall(new THREE.Vector3(TEMPLE.x - 70, TEMPLE.h - 14, TEMPLE.z + 10), new THREE.Vector3(-1, 0, 0.2).normalize(), 22, -60));
+  group.add(createWaterfall(new THREE.Vector3(TEMPLE.x - 70, TEMPLE.h - 14, TEMPLE.z + 10), new THREE.Vector3(-1, 0, 0.2).normalize(), 34, -60));
   addFalls(cascadeA, [0.2, 1.3], 60);
   addFalls(cascadeB, [2.0], 34);
   addFalls(cascadeC, [0.9], 24);
@@ -377,6 +387,7 @@ export function createWorld(seed = 1337): World {
     setDetail(density, lod) {
       // The rocks' outlines give coarse meshes away sooner than trees do.
       lodScale = Math.max(0.8, lod);
+      pillarRockBlend.value = lod < 0.5 ? 0 : 1;
       forest.setDetail(density, lod);
     },
     groundAt(x, z) {

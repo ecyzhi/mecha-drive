@@ -68,16 +68,20 @@ vec3 kBump(vec3 surfPos, vec3 surfNorm, float h, float scale) {
  * vegetation on every upward ledge and hanging below the summit rim, deeper shade in
  * fissures and low down where the cloud sea swallows the light.
  */
+/** 1 blends two rock projections on the walls (smoother on diagonal faces); 0 uses one, for Low. */
+export const pillarRockBlend = { value: 1 };
+
 export function getPillarMaterial(): THREE.MeshStandardMaterial {
   if (pillarMat) return pillarMat;
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uRockLit = { value: new THREE.Color('#cdb491') };
-    sh.uniforms.uRockDark = { value: new THREE.Color('#695b4c') };
+    sh.uniforms.uRockBlend = pillarRockBlend;
+    sh.uniforms.uRockLit = { value: new THREE.Color('#cfa77a') };
+    sh.uniforms.uRockDark = { value: new THREE.Color('#4d3f33') };
     sh.uniforms.uCloudLit = atmosphereUniforms.uCloudLit;
     sh.uniforms.uCloudShade = atmosphereUniforms.uCloudShade;
-    sh.uniforms.uGreenLit = { value: new THREE.Color('#7f9c3e') };
-    sh.uniforms.uGreenDark = { value: new THREE.Color('#2c4a24') };
+    sh.uniforms.uGreenLit = { value: new THREE.Color('#a2bd48') };
+    sh.uniforms.uGreenDark = { value: new THREE.Color('#25451f') };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec2 aInfo;\nvarying vec2 vInfo;\nvarying vec3 vKPos;\nvarying vec3 vKNorm;')
       .replace(
@@ -97,8 +101,17 @@ uniform vec3 uGreenLit;
 uniform vec3 uGreenDark;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
+uniform float uRockBlend;
 float kHeight;
-${KARST_NOISE_GLSL}`,
+${KARST_NOISE_GLSL}
+// Rock pattern for one projection: streaks, strata, grain and water stains.
+vec4 kRock(vec2 sp) {
+  return vec4(
+    kFbm(vec2(sp.x * 0.035, sp.y * 0.0035)),
+    kNoise(vec2(sp.x * 0.012, sp.y * 0.11)),
+    kNoise(sp * 0.55) * 0.55 + kNoise(sp * 2.2) * 0.45,
+    kFbm(vec2(sp.x * 0.07 + 3.1, sp.y * 0.0016)));
+}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -108,14 +121,18 @@ ${KARST_NOISE_GLSL}`,
   float u = abs(n.x) > abs(n.z) ? vKPos.z : vKPos.x;
   // Walls use (horizontal, height); flat tops use the ground plane so the grass isn't striped.
   vec2 sp = n.y > 0.6 ? vKPos.xz : vec2(u, vKPos.y);
-  float streak = kFbm(vec2(sp.x * 0.035, sp.y * 0.0035));
-  float strata = kNoise(vec2(sp.x * 0.012, sp.y * 0.11));
-  float grain = kNoise(sp * 0.55) * 0.55 + kNoise(sp * 2.2) * 0.45;
+  // Walls blend the two side projections, so diagonal faces don't smear into vertical streaks.
+  float bwR = smoothstep(0.3, 0.7, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
+  // Low quality keeps one projection: half the pattern work on phones.
+  vec4 rk = (n.y > 0.6 || uRockBlend < 0.5) ? kRock(sp) : mix(kRock(vec2(vKPos.x, vKPos.y)), kRock(vec2(vKPos.z, vKPos.y)), bwR);
+  float streak = rk.x;
+  float strata = rk.y;
+  float grain = rk.z;
   vec3 rock = mix(uRockDark, uRockLit, clamp(0.2 + 0.75 * streak, 0.0, 1.0));
   rock *= 0.82 + 0.3 * strata;
   rock *= 0.88 + 0.22 * grain;
   // Dark water stains running down from the rim.
-  float stain = smoothstep(0.5, 0.78, kFbm(vec2(sp.x * 0.07 + 3.1, sp.y * 0.0016)));
+  float stain = smoothstep(0.5, 0.78, rk.w);
   rock = mix(rock, rock * vec3(0.48, 0.5, 0.5), stain * 0.7);
   // Vegetation: summit, upward ledges, shrubs hanging below the rim, clumps on the faces.
   float topDist = vInfo.x;
@@ -126,16 +143,20 @@ ${KARST_NOISE_GLSL}`,
   float bw = smoothstep(0.25, 0.75, abs(n.x) / (abs(n.x) + abs(n.z) + 1e-4));
   up = smoothstep(0.5, 0.9, n.y + (kNoise(sp * 0.06) - 0.5) * 0.3);
   float hangN = mix(kFbm(spZ * vec2(0.03, 0.018) + 3.0), kFbm(spX * vec2(0.03, 0.018) + 3.0), bw);
-  float hang = smoothstep(220.0, 0.0, topDist) * smoothstep(0.3, 0.62, hangN);
+  float hang = smoothstep(300.0, 0.0, topDist) * smoothstep(0.28, 0.58, hangN);
   float clumpN = mix(kFbm(spZ * vec2(0.028, 0.02) + 9.0), kFbm(spX * vec2(0.028, 0.02) + 9.0), bw);
-  float clumps = smoothstep(0.5, 0.74, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
-  float cover = clamp(max(up, max(hang, clumps * 0.85)), 0.0, 1.0);
-  float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + kNoise(sp * 3.7) * 0.5;
+  float clumps = smoothstep(0.55, 0.78, clumpN) * smoothstep(-60.0, 260.0, vKPos.y);
+  float cover = clamp(max(up, max(hang, clumps * 0.7)), 0.0, 1.0);
+  // The fine octave fades as it nears pixel size, so grass doesn't dither.
+  float fwL = length(fwidth(sp * 3.7));
+  float leaf = kNoise(sp * 0.9 + 5.0) * 0.5 + mix(kNoise(sp * 3.7), 0.5, smoothstep(0.25, 0.8, fwL)) * 0.5;
+  // Leaf speckle only up close: further out it is smaller than a pixel and shimmers.
+  leaf = mix(0.5, leaf, 1.0 - smoothstep(200.0, 1400.0, length(vViewPosition)));
   vec3 green = mix(uGreenDark, uGreenLit, clamp(kFbm(sp * 0.02 + 1.3) * 1.2 - 0.1 + leaf * 0.25, 0.0, 1.0));
   green *= 0.7 + 0.5 * leaf;
   vec3 col = mix(rock, green, cover);
   // Fissures (baked) and the cloud sea's shade low down.
-  col *= mix(0.5, 1.0, vInfo.y);
+  col *= mix(0.34, 1.0, vInfo.y);
   col *= mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
   // Bedding joints every few metres and blocky vertical cracks between them.
@@ -147,16 +168,29 @@ ${KARST_NOISE_GLSL}`,
   float vcrack = smoothstep(0.9, 0.98, kNoise(vec2(sp.x * 0.35, course * 3.1))) * near;
   float rockH = strata * 0.35 + grain * 0.35 + block * 0.5 - joint * 0.6 - vcrack * 0.5 - stain * 0.2;
   rock *= 1.0 - 0.16 * max(joint, vcrack) * (1.0 - cover);
-  col = mix(rock, green, cover) * mix(0.5, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
+  col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
-  kHeight = mix(rockH, leaf, cover);
+  // Grass bumps gently: its fine speckle aliased into blocky pixel noise in the lighting.
+  kHeight = mix(rockH, leaf * 0.35, cover);
+}`,
+      )
+      .replace(
+        '#include <aomap_fragment>',
+        `#include <aomap_fragment>
+{
+  // Shade sides: cool sky light from above, warm bounce from below, and dark crevices,
+  // so walls turned from the sun read as shadow instead of a flat wash.
+  float skyFace = 0.5 + 0.5 * normalize(vKNorm).y;
+  vec3 amb = mix(vec3(1.0, 0.8, 0.62), vec3(0.7, 0.8, 1.0), skyFace);
+  reflectedLight.indirectDiffuse *= amb * mix(0.38, 1.0, vInfo.y);
 }`,
       )
       .replace(
         '#include <fog_fragment>',
         `{
   // The cloud sea swallows the foot of every pillar.
-  float mist = smoothstep(200.0 + 90.0 * kFbm(vKPos.xz * 0.006 + vKPos.y * 0.004), -80.0, vKPos.y);
+  // A tall, ragged blend so the foot fades into the sea without a hard line.
+  float mist = smoothstep(330.0 + 160.0 * kFbm(vKPos.xz * 0.006 + vKPos.y * 0.004), -140.0, vKPos.y);
   vec3 mc = mix(uCloudShade, uCloudLit, 0.35 + 0.4 * smoothstep(-40.0, 360.0, vKPos.y));
   gl_FragColor.rgb = mix(gl_FragColor.rgb, mc, mist * mist * 0.95);
 }
@@ -211,10 +245,11 @@ export function createPillar(spec: PillarSpec): Pillar {
   // Layered ledges: each stratum is a little wider or narrower than the one above.
   const band = (y: number) => {
     const bh = 34 + (seed % 5) * 6;
-    const f = y / bh;
+    // Each pillar has its own phase, so ledges on neighbours do not line up at the same heights.
+    const f = (y + (seed % 97) * 7.3) / bh;
     const k = Math.floor(f);
-    const a = (bandHash(k, seed) - 0.5) * 0.14;
-    const b = (bandHash(k - 1, seed) - 0.5) * 0.14;
+    const a = (bandHash(k, seed) - 0.5) * 0.2;
+    const b = (bandHash(k - 1, seed) - 0.5) * 0.2;
     return 1 + b + (a - b) * smoothstep(0, 0.1, f - k);
   };
   // Necks and bulges along the height, and a wide, buttressed foot in the clouds.
@@ -225,7 +260,7 @@ export function createPillar(spec: PillarSpec): Pillar {
   };
   const round = Math.min(16, radius * 0.12);
   const radiusAtY = (a: number, y: number) => {
-    let r = radius * outline(a, y) * girth(y) * band(y) * (1 - 0.13 * fissure(a, y));
+    let r = radius * outline(a, y) * girth(y) * band(y) * (1 - 0.2 * fissure(a, y));
     // Rounded shoulder into the summit.
     const d = (y - (top - round)) / round;
     if (d > 0) r -= round * (1 - Math.sqrt(Math.max(0, 1 - d * d)));
@@ -392,6 +427,8 @@ export interface TreeSpot {
   p: THREE.Vector3;
   s: number;
   conifer: boolean;
+  /** Fixed foliage colour (courtyard blossom), instead of a random green. */
+  color?: THREE.Color;
 }
 
 /** Level of detail 0 is for trees close by, 1 for a few hundred metres off, 2 for specks. */
@@ -566,6 +603,7 @@ export function createForest(spots: TreeSpot[], seed: number, chunk = 500, viewD
           c.copy(k < 0.5 ? broadDark : broadMid).lerp(k < 0.5 ? broadMid : broadLit, rand());
           if (rand() < 0.06) c.lerp(autumn, 0.6);
         }
+        if (t.color) c.copy(t.color);
         mesh.setColorAt(i, c);
         center.add(t.p);
       });
