@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
-import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { loadMechModel, loadWingModel, type MechModel, type WingModel } from './mechModel';
+import { mergeGeometries, mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadMechModel, type MechModel } from './mechModel';
+import { mergeStatic } from '../world/merge';
 import { arc, bandGeometry, loftGeometry, plateGeometry, scaled, sectionAtY, surfaceZ, type LoftOpts, type Section } from './loft';
 
 export interface Paint {
@@ -31,7 +32,7 @@ export interface MechState {
   landed: boolean;
 }
 
-type MatKey = 'primary' | 'secondary' | 'wing' | 'trim' | 'frame' | 'metal' | 'glow' | 'flame' | 'field';
+type MatKey = 'primary' | 'pearl' | 'secondary' | 'wing' | 'trim' | 'frame' | 'metal' | 'glow' | 'flame' | 'field';
 type P2 = [number, number];
 
 interface PlateShape {
@@ -107,6 +108,8 @@ float panelHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 4375
  * body rises by LIFT so the soles touch the ground.
  */
 const LIFT = 6.35;
+/** The helmet shell over the sculpt's head (see addHelmetShell), in metres from the neck. */
+const HELMET = { sx: 0.6, top: 0.5, low: 0.4, back: 1.1, front: 0.48, y0: 0.42, z0: 0.05, taper: 0.75, squash: 0.65, rise: 0.12, ear: [0.6, 0.4, -0.1] };
 const Y = (g: number) => g - LIFT;
 
 /**
@@ -121,6 +124,8 @@ export class Mech {
   private readonly m: Record<MatKey, THREE.Material>;
   private readonly nozzleMat = new THREE.MeshStandardMaterial({ color: '#2a2e38', metalness: 0.9, roughness: 0.3, side: THREE.DoubleSide });
   private readonly flames: Flame[] = [];
+  /** Materials of the skinned wings, each beside the shared material it copies. */
+  private readonly skinMats: [THREE.Material, THREE.Material][] = [];
   private readonly wings: { sweep: THREE.Group; pivot: THREE.Group; side: number; blades: Blade[] }[] = [];
   private readonly legs: { hip: THREE.Group; knee: THREE.Group; foot: THREE.Group; side: number }[] = [];
   private readonly arms: { shoulder: THREE.Group; elbow: THREE.Group; side: number }[] = [];
@@ -138,7 +143,6 @@ export class Mech {
   private paint?: Paint;
   /** Resolves once the sculpted body is in place (or has failed and the coded one stays). */
   readonly ready: Promise<void>;
-  private wingModel?: WingModel;
   private spread = 1;
   private t = 0;
 
@@ -147,10 +151,12 @@ export class Mech {
     this.m = {
       // Glossy pearl white with a soft clearcoat; kept low so backlit sun glints don't bloom.
       primary: new THREE.MeshPhysicalMaterial({ color: '#c8ccd1', roughness: 0.3, metalness: 0.05, clearcoat: 0.1, clearcoatRoughness: 0.4 }),
+      // Coded parts laid over the sculpt: brighter than the coded body's white, to match its texture.
+      pearl: new THREE.MeshPhysicalMaterial({ color: '#e6eaf0', roughness: 0.3, metalness: 0.05, clearcoat: 0.1, clearcoatRoughness: 0.4 }),
       secondary: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
       // The wing blades share the navy but stay clean, without panel seams.
       wing: new THREE.MeshPhysicalMaterial({ color: '#1e2a58', roughness: 0.38, metalness: 0.25, clearcoat: 0.15, clearcoatRoughness: 0.35 }),
-      trim: new THREE.MeshStandardMaterial({ color: '#c9a052', metalness: 0.85, roughness: 0.38 }),
+      trim: new THREE.MeshStandardMaterial({ color: '#d4a94e', metalness: 0.85, roughness: 0.3 }),
       frame: new THREE.MeshStandardMaterial({ color: '#2b2e35', metalness: 0.55, roughness: 0.45 }),
       metal: new THREE.MeshStandardMaterial({ color: '#8d939c', metalness: 0.85, roughness: 0.35 }),
       glow: new THREE.MeshStandardMaterial({ color: '#04556a', emissive: '#00c4ec', emissiveIntensity: 0.55, roughness: 0.6 }),
@@ -176,9 +182,6 @@ export class Mech {
       loadMechModel(`${base}mech/mech.glb`, 10, LIFT)
         .then((m) => prepare(m.mesh).then(() => this.useModel(m)))
         .catch((e) => console.warn('Sculpted mech failed to load; keeping the coded body.', e)),
-      loadWingModel(`${base}mech/wings.glb`)
-        .then((w) => prepare(new THREE.Mesh(w.geometry, w.material)).then(() => this.useWings(w)))
-        .catch((e) => console.warn('Sculpted wings failed to load; keeping the coded ones.', e)),
     ]).then(() => undefined);
   }
 
@@ -193,32 +196,142 @@ export class Mech {
     for (const w of this.wings) {
       // Hinge lower and further back, behind the sculpted backpack, so the blades clear it.
       const mount = w.sweep.parent!;
-      mount.position.y = Y(8.35);
-      mount.position.z = 1.3;
+      // Low enough that the roots tuck behind the pauldrons.
+      mount.position.y = Y(8.45);
+      mount.position.z = 1.35;
+      // Just outside the backpack, so the blade tops rise behind the pauldrons.
+      mount.position.x = w.side * 1.32;
     }
     // The sculpted backpack carries the wing roots, so the coded housings go.
     this.wingRoots.removeFromParent();
     // The sculpt's core bakes as a soft cyan blob; set the crisp coded ring on its face.
     if (this.core) {
       this.body.add(this.core);
-      this.core.position.z = 0.9;
+      // Smaller than the coded body's, as on the concept, on the flattened backpack's face.
+      this.core.scale.set(0.68, 0.68, 0.9);
+      this.core.position.set(0, Y(7.8), 1.0);
+      // The gold chevron under the ring: a navy plate with a broad gold rim.
+      const chev = this.rimmed([[-0.3, 0.16], [0.3, 0.16], [0.13, -0.3], [-0.13, -0.3]], 0.08, 'secondary', { pillow: 0.15 }, 0.07);
+      this.body.add(this.at(chev, 0, Y(7.05), 1.02, 0.12));
+      // The ring, chevron and thruster bells never move against the body: bake them into one
+      // mesh per material. The flames scale each frame, so they stay apart.
+      const still = new THREE.Group();
+      this.body.add(still);
+      this.body.updateMatrixWorld(true);
+      const flames = new Set<THREE.Object3D>(this.flames.map((f) => f.mesh));
+      const nozzles: THREE.Object3D[] = [];
+      this.thrusters.traverse((o) => { if ((o as THREE.Mesh).isMesh && !flames.has(o)) nozzles.push(o); });
+      // A dark arm from each side of the backpack out to the wing mount, with a pin at the mount,
+      // so the wings don't float off the back in flight. The mounts never move, so these bake in.
+      const arms: THREE.Mesh[] = [];
+      for (const s of [-1, 1]) {
+        const a = new THREE.Vector3(s * 0.62, 1.95, 0.8), b = new THREE.Vector3(s * 1.36, 2.1, 1.35);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, a.distanceTo(b), 10), this.m.frame);
+        arm.position.copy(a).add(b).multiplyScalar(0.5);
+        arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.sub(a).normalize());
+        const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 12), this.m.frame);
+        pin.position.set(s * 1.32, Y(8.45), 1.35);
+        for (const o of [arm, pin]) {
+          // Cast only, like the core they bake in with, so they share its draw calls.
+          o.castShadow = true;
+          this.body.add(o);
+          arms.push(o);
+        }
+      }
+      for (const o of [this.core, chev, ...nozzles, ...arms]) still.attach(o);
+      mergeStatic(still);
     }
+    this.addConceptDetails(m);
     if (this.paint) this.setPaint(this.paint);
   }
 
-  /** Swap each coded blade for the sculpted one, scaled to the blade's length. */
-  private useWings(w: WingModel) {
-    this.wingModel = w;
-    for (const wing of this.wings)
-      for (const b of wing.blades) {
-        b.coded.removeFromParent();
-        const m = new THREE.Mesh(w.geometry, w.material);
-        m.scale.set(b.length, b.length * 0.85, b.length);
-        m.castShadow = true;
-        m.receiveShadow = true;
-        b.twist.add(m);
+  /**
+   * Parts the sculpt lacks: two thin gold horns on the brow, and a white spike carrying on
+   * outward from each pauldron, as on the concept. They ride the head and torso bones, so they
+   * move with the body.
+   */
+  private addConceptDetails(m: MechModel) {
+    // Each set is one mesh (one draw call), placed in its bone's frame.
+    const at = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx: number, ry: number, rz: number) =>
+      g.clone().applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
+    const addMat = (bone: THREE.Bone, mat: THREE.Material, parts: THREE.BufferGeometry[]) => {
+      const mesh = new THREE.Mesh(mergeGeometries(parts), mat);
+      mesh.position.copy(bone.userData.abs as THREE.Vector3).negate();
+      mesh.castShadow = true;
+      bone.add(mesh);
+    };
+    const add = (bone: THREE.Bone, parts: THREE.BufferGeometry[]) => addMat(bone, this.m.pearl, parts);
+    // Two thin gold horns rise from the brow between the sculpt's white ones, as on the concept.
+    // From the front of the helmet they clear the backpack when the head tilts back in flight.
+    const horn = new THREE.ConeGeometry(0.045, 0.9, 6).translate(0, 0.45, 0);
+    addMat(m.bones.head, this.m.trim, [-1, 1].map((s) => at(horn, s * 0.07, 3.15, -0.9, 0.35, 0, -s * 0.2)));
+    this.addHelmetShell(m.bones.head);
+    // Each spike carries on outward from the pauldron, about 25 degrees above level and a little back, its base
+    // buried in the armour: a round horn that clears the wing blades, as on the concept.
+    // The buried end is rounded, so no flat base shows above the armour from any side.
+    const spike = new THREE.LatheGeometry([[0, -0.34], [0.13, -0.29], [0.24, -0.17], [0.3, 0], [0, 1.5]].map(([x, y]) => new THREE.Vector2(x, y)), 12);
+    add(m.bones.torso, [-1, 1].map((s) => at(spike, s * 1.68, 2.08, 0.25, 0.2, 0, -s * 1.12)));
+    // A wide white band closes the end of each forearm, gold on its inner side facing the leg.
+    const W = { y: -0.86, z: -0.42, r: 0.3, h: 0.26 };
+    const ring = (r0: number, r1: number, h: number) => [[r0, -h / 2], [r1, -h / 2], [r1 + 0.01, h / 2], [r0, h / 2], [r0, -h / 2]].map(([x, y]) => new THREE.Vector2(x, y));
+    // The forearm is roughly square there, so the round band is pushed out at its corners to cover them.
+    const square = (g: THREE.BufferGeometry) => {
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), z = p.getZ(i);
+        const k = Math.hypot(x, z) / Math.pow(Math.abs(x) ** 5 + Math.abs(z) ** 5, 0.2);
+        p.setXYZ(i, x * k, p.getY(i), z * k);
       }
-    if (this.paint) this.setPaint(this.paint);
+      g.computeVertexNormals();
+      return g;
+    };
+    const band = square(new THREE.LatheGeometry(ring(W.r - 0.05, W.r, W.h), 32));
+    // Lathe angle 0 is +z (the back) and π/2 is +x: the inner side of side s is at −s·π/2;
+    // the gold turns a little toward the back, as on the concept, and doesn't show in profile.
+    const inner = (s: number) => square(new THREE.LatheGeometry(ring(W.r - 0.03, W.r + 0.015, W.h * 0.55), 12, -s * (Math.PI / 2 - 0.5) - 1.1, 2.2));
+    [-1, 1].forEach((s, i) => {
+      addMat(m.bones.elbow[i], this.m.pearl, [at(band, s * 1.865, W.y, W.z, 0, 0, 0)]);
+      addMat(m.bones.elbow[i], this.m.trim, [at(inner(s), s * 1.865, W.y, W.z, 0, 0, 0)]);
+    });
+  }
+
+
+  /**
+   * The sculpt's helmet is blocky behind the face. A smooth pearl shell laid over its back sweeps
+   * to a point behind the head, over a navy under-shell, with a gold ear disc each side, as on
+   * the concept. Built in the head bone's own frame (origin at the neck, +z toward the back).
+   */
+  private addHelmetShell(bone: THREE.Bone) {
+    const H = HELMET;
+    // A sphere pulled back into a point: the back half (+z) stretches, narrows and rises.
+    const shell = (sx: number, top: number, low: number, back: number, front: number, y0: number, z0: number) => {
+      const g = new THREE.SphereGeometry(1, 40, 24);
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const b = Math.max(0, z);
+        const X = sx * x * (1 - H.taper * b * b);
+        const Y = y0 + (y > 0 ? top * y : low * y) * (1 - H.squash * b * b) + H.rise * b * b;
+        const Z = z0 + (z > 0 ? back : front) * z;
+        p.setXYZ(i, X, Y, Z);
+      }
+      g.computeVertexNormals();
+      return g;
+    };
+    const mesh = (g: THREE.BufferGeometry, mat: THREE.Material) => {
+      const o = new THREE.Mesh(g, mat);
+      o.castShadow = true;
+      bone.add(o);
+      return o;
+    };
+    mesh(shell(H.sx, H.top, H.low, H.back, H.front, H.y0, H.z0), this.m.pearl);
+    mesh(shell(H.sx * 0.78, H.top * 0.5, H.low * 1.12, H.back * 0.78, H.front * 0.3, H.y0 - 0.1, H.z0 + 0.22), this.m.secondary);
+    const disc = new THREE.CylinderGeometry(0.11, 0.12, 0.08, 24).rotateZ(Math.PI / 2);
+    const cap = new THREE.SphereGeometry(0.065, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    const discs = [-1, 1].map((s) => disc.clone().translate(s * H.ear[0], H.ear[1], H.ear[2]));
+    const caps = [-1, 1].map((s) => cap.clone().rotateZ(-s * Math.PI / 2).translate(s * (H.ear[0] + 0.04), H.ear[1], H.ear[2]));
+    mesh(mergeGeometries(discs), this.m.trim);
+    mesh(mergeGeometries(caps), this.m.metal);
   }
 
   /* ----------------------------- helpers ----------------------------- */
@@ -454,8 +567,69 @@ export class Mech {
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh) return;
-      mesh.castShadow = mesh.material !== this.m.flame && mesh.material !== this.m.field;
+      mesh.castShadow = mesh.material !== this.m.flame && mesh.material !== this.m.field && !mesh.userData.noShadow;
     });
+    this.skinWings();
+  }
+
+  /**
+   * Draws every blade of both wings as one skinned mesh per material. Each part's
+   * mesh is swapped for a bone holding its transform, so the wing animation moves the bones
+   * as it moved the meshes, and the wings cost a handful of draw calls instead of a dozen and more.
+   */
+  private skinWings() {
+    const parts: THREE.Mesh[] = [];
+    for (const w of this.wings) w.pivot.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(m.material as THREE.Material).transparent) parts.push(m); });
+    this.root.updateMatrixWorld(true);
+    const bones: THREE.Bone[] = [];
+    const byMat = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; shadow: boolean }>();
+    for (const m of parts) {
+      const b = bones.length;
+      const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+      for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      const n = g.attributes.position.count;
+      // The left wing is a mirror (negative scale); flip its winding so it faces out once merged.
+      if (m.matrixWorld.determinant() < 0) {
+        for (const a of [g.attributes.position, g.attributes.normal] as THREE.BufferAttribute[]) {
+          for (let i = 0; i < n; i += 3) for (let c = 0; c < 3; c++) {
+            const t = a.array[i * 3 + c];
+            a.array[i * 3 + c] = a.array[(i + 1) * 3 + c];
+            a.array[(i + 1) * 3 + c] = t;
+          }
+        }
+      }
+      const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) { si[i * 4] = b; sw[i * 4] = 1; }
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+      const mat = m.material as THREE.Material;
+      const e = byMat.get(mat) ?? { geos: [], shadow: false };
+      e.geos.push(g);
+      e.shadow ||= m.castShadow;
+      byMat.set(mat, e);
+      const bone = new THREE.Bone();
+      bone.position.copy(m.position);
+      bone.quaternion.copy(m.quaternion);
+      bone.scale.copy(m.scale);
+      m.parent!.add(bone);
+      m.removeFromParent();
+      bones.push(bone);
+    }
+    const skeleton = new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4()));
+    for (const [orig, e] of byMat) {
+      // Its own copy of the material: one material drawn both skinned and unskinned makes
+      // three.js look its program up again on every draw. setPaint keeps the copies in step.
+      const mat = orig.clone();
+      this.skinMats.push([orig, mat]);
+      const mesh = new THREE.SkinnedMesh(mergeGeometries(e.geos), mat);
+      // Bones carry the whole world transform; in the default (attached) bind mode the mesh
+      // undoes its own each frame, so it can sit anywhere under the root.
+      mesh.frustumCulled = false;
+      mesh.castShadow = e.shadow;
+      mesh.receiveShadow = true;
+      this.root.add(mesh);
+      mesh.bind(skeleton, new THREE.Matrix4());
+    }
   }
 
   private buildTorso(B: THREE.Group) {
@@ -625,10 +799,10 @@ export class Mech {
     core.scale.set(0.9, 0.9, 1.6);
     B.add(core);
     core.add(this.at(this.lathe([[0.05, 0.5], [0.56, 0.5], [0.66, 0.42], [0.66, -0.05], [0.05, -0.05]], 'metal', 40), 0, 0, 0, Math.PI / 2, 0, 0));
-    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 48), this.m.trim), 0, 0, 0.44));
-    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.085, 12, 48), this.m.glow), 0, 0, 0.51));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.04, 10, 48), this.m.metal), 0, 0, 0.44));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.04, 12, 48), this.m.glow), 0, 0, 0.51));
     core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.4, 40), this.m.frame), 0, 0, 0.505));
-    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.05, 12, 40), this.m.glow), 0, 0, 0.52));
+    core.add(this.at(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.035, 12, 40), this.m.glow), 0, 0, 0.52));
     core.add(this.at(new THREE.Mesh(new THREE.CircleGeometry(0.1, 24), this.m.frame), 0, 0, 0.522));
     // Gold chevron under the core.
     B.add(this.at(this.rimmed([[-0.32, 0.2], [0.32, 0.2], [0.14, -0.32], [-0.14, -0.32]], 0.1, 'trim', { pillow: 0.15 }, 0.03, 'secondary'), 0, Y(6.95), 0.42, 0.2));
@@ -811,7 +985,7 @@ export class Mech {
     this.legs.push({ hip, knee, foot, side: s });
   }
 
-  /** Two long navy blades per side with gold tips, hinged high on the back. */
+  /** Two navy blades a side, stacked so they read as one tapering wedge, mounted high on the back. */
   private buildWing(B: THREE.Group, s: number) {
     const mount = new THREE.Group();
     mount.position.set(s * 1.28, Y(8.75), 0.8);
@@ -825,8 +999,8 @@ export class Mech {
     const blades: Blade[] = [];
     const defs = [
       // length, root width, z offset, folded and open angles below the arm
-      { L: 5.5, w: 0.95, z: 0.07, folded: 1.22, open: 0.5 },
-      { L: 4.8, w: 0.78, z: -0.07, folded: 1.27, open: 1.05 },
+      { L: 6.1, w: 1.3, z: 0.04, folded: 1.37, open: 0.5 },
+      { L: 5.35, w: 0.9, z: -0.04, folded: 1.37, open: 1.05 },
     ];
     defs.forEach((d, i) => {
       const bp = new THREE.Group();
@@ -835,40 +1009,64 @@ export class Mech {
       const fp = new THREE.Group();
       bp.add(fp);
       const L = d.L;
-      const tip = L * 0.88;
+      const tip = L * 0.94;
       const coded = new THREE.Group();
       fp.add(coded);
-      // Navy plank: a long, gently tapering blade cut diagonally into a gold tip.
+      // Navy blade: a straight wedge, widest at the root and tapering evenly into a short gold cap.
+      // Its top rises past the root into a point.
+      const lead: P2[] = [[-0.45, d.w * 0.42], [0.15, d.w * 0.5], [tip, d.w * 0.05]];
       coded.add(
         this.plate(
           [
-            [0, -d.w * 0.42],
-            [tip, -d.w * 0.1],
-            [tip, d.w * 0.14],
-            [0, d.w * 0.4],
+            [0, -d.w * 0.5],
+            [tip, -d.w * 0.03],
+            ...lead.slice().reverse(),
           ],
-          0.16,
+          0.1,
           'wing',
-          0.06,
+          0.03,
         ),
       );
       coded.add(
         this.plate(
           [
-            [tip - 0.02, -d.w * 0.1],
-            [L, d.w * 0.04],
-            [tip - 0.02, d.w * 0.14],
+            [tip - 0.02, -d.w * 0.03],
+            [L, d.w * 0.01],
+            [tip - 0.02, d.w * 0.05],
           ],
           0.09,
           'trim',
           0.025,
         ),
       );
-      // Gold leading edge along the outer side.
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(tip, d.w * 0.26), 0.06, 0.1), this.m.trim);
-      edge.position.set(tip / 2, d.w * 0.27 + 0.01, 0);
-      edge.rotation.z = Math.atan2(d.w * 0.14 - d.w * 0.4, tip);
-      coded.add(edge);
+      // Gold on the pointed top and down the leading edge for the upper 45% of the blade, as on the concept.
+      // Only on the outer blade: the inner one is the darker layer behind it, and its gold showed
+      // between the two in flight.
+      for (let k = 0; k < (i === 0 ? lead.length - 1 : 0); k++) {
+        const [ax, ay] = lead[k];
+        const f = k === 0 ? 1 : 0.45;
+        const bx = ax + (lead[k + 1][0] - ax) * f, by = ay + (lead[k + 1][1] - ay) * f;
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(Math.hypot(bx - ax, by - ay) + 0.06, 0.08, 0.1), this.m.trim);
+        edge.position.set((ax + bx) / 2, (ay + by) / 2 + 0.04, 0);
+        edge.rotation.z = Math.atan2(by - ay, bx - ax);
+        coded.add(edge);
+      }
+      // A small dark clamp over the root.
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.2), this.m.frame);
+      cap.position.set(0.3, -d.w * 0.38, 0);
+      coded.add(cap);
+      // A short gold slash inset from the leading edge, a third of the way down, as on the concept.
+      if (i === 0) {
+        const [ax, ay] = lead[1], [bx, by] = lead[2];
+        const inset = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.18), this.m.trim);
+        inset.position.set(ax + (bx - ax) * 0.33, ay + (by - ay) * 0.33 - 0.28, 0);
+        inset.rotation.z = Math.atan2(by - ay, bx - ax);
+        coded.add(inset);
+      }
+      // One mesh per material.
+      mergeStatic(coded);
+      // The thin trim and panel lines add nothing to the shadow but a draw call each.
+      for (const c of coded.children) if ((c as THREE.Mesh).material !== this.m.wing) c.userData.noShadow = true;
       // Energy sheet trailing below the blade in flight.
       fp.add(this.energyBlade(L * 0.95, 1.8, 0.35));
       if (i === 0) {
@@ -887,10 +1085,14 @@ export class Mech {
   setPaint(p: Paint) {
     this.paint = p;
     this.model?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim), new THREE.Color(p.glow));
-    this.wingModel?.setPaint(new THREE.Color(p.primary), new THREE.Color(p.secondary), new THREE.Color(p.trim));
     (this.m.primary as THREE.MeshPhysicalMaterial).color.set(p.primary);
+    (this.m.pearl as THREE.MeshPhysicalMaterial).color.set(p.primary).multiplyScalar(1.15);
     (this.m.secondary as THREE.MeshPhysicalMaterial).color.set(p.secondary);
-    (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
+    // Navy and near-black wings read a little softer and greyer than the chest, as on the concept.
+    // Warm paints keep their colour: the grey turned red and orange wings pink.
+    const wing = (this.m.wing as THREE.MeshPhysicalMaterial).color.set(p.secondary);
+    const hsl = wing.getHSL({ h: 0, s: 0, l: 0 });
+    if ((hsl.h > 0.5 && hsl.h < 0.75) || hsl.l < 0.15) wing.lerp(new THREE.Color('#6a7494'), 0.22);
     (this.m.trim as THREE.MeshStandardMaterial).color.set(p.trim);
     const g = this.m.glow as THREE.MeshStandardMaterial;
     // A dark base under a moderate glow keeps the hue saturated instead of washing to white.
@@ -899,6 +1101,7 @@ export class Mech {
     (this.m.flame as THREE.MeshBasicMaterial).color.set(p.glow).lerp(new THREE.Color('#ffffff'), 0.3);
     (this.m.field as THREE.MeshBasicMaterial).color.set(p.glow);
     this.light.color.set(p.glow);
+    for (const [a, b] of this.skinMats) (b as THREE.MeshStandardMaterial).color.copy((a as THREE.MeshStandardMaterial).color);
   }
 
   update(dt: number, s: MechState) {
@@ -929,7 +1132,7 @@ export class Mech {
       // Folded, the blades hang flat behind the back with their tips leaning back, so they show
       // broad from behind and as a thin diagonal from the side.
       w.sweep.rotation.y = lerp(0, -0.16, open);
-      w.sweep.rotation.x = lerp(-0.27, 0, open);
+      w.sweep.rotation.x = lerp(-0.33, 0, open);
       const flex = -0.16 * open + s.pitchRate * 0.03 + w.side * s.rollRate * 0.05;
       w.pivot.rotation.y += (flex - w.pivot.rotation.y) * k(5);
       w.blades.forEach((b, i) => {
@@ -972,7 +1175,9 @@ export class Mech {
    */
   private poseModel(m: MechModel) {
     const b = m.bones;
-    b.head.rotation.set(this.head.rotation.x - 0.05, this.head.rotation.y * 0.5, 0);
+    // The sculpt's head tips back a little less than the coded one in flight, so its helmet and
+    // horns stay clear of the backpack.
+    b.head.rotation.set((this.head.rotation.x - 0.05) * 0.8, this.head.rotation.y * 0.5, 0);
     for (const leg of this.legs) {
       const i = leg.side < 0 ? 0 : 1;
       const s = leg.side;
