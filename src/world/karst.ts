@@ -111,6 +111,27 @@ vec4 kRock(vec2 sp) {
     kNoise(vec2(sp.x * 0.012, sp.y * 0.11)),
     kNoise(sp * 0.55) * 0.55 + kNoise(sp * 2.2) * 0.45,
     kFbm(vec2(sp.x * 0.07 + 3.1, sp.y * 0.0016)));
+}
+// Blocky jointing: upright blocks 9 to 15 m wide, broken across every 10 to 30 m at
+// heights of their own. Returns (crack 0..1, block shade -0.5..0.5).
+vec2 kBlocks(vec2 sp) {
+  float x = sp.x / 12.0 + (kNoise(vec2(sp.y * 0.012, 3.0)) - 0.5) * 0.9;
+  float cx = floor(x);
+  float fx = fract(x);
+  float h = 18.0 + 32.0 * kHash(vec2(cx, 7.0));
+  float y = sp.y / h + kHash(vec2(cx, 13.0)) + (kNoise(vec2(sp.x * 0.15, 5.0)) - 0.5) * 0.35;
+  float cy = floor(y);
+  float fy = fract(y);
+  // Crack widths in block units: about 0.5 m across, 0.4 m along the bedding.
+  float wx = 0.045;
+  float wy = 0.4 / h;
+  float ex = min(fx, 1.0 - fx) / wx;
+  float ey = min(fy, 1.0 - fy) / wy;
+  // Not every joint is open: some upright joints and most bedding breaks stay closed.
+  float openX = step(0.3, kHash(vec2(floor(x + 0.5), floor(sp.y / 40.0))));
+  float openY = step(0.45, kHash(vec2(cx, floor(y + 0.5) + 31.0)));
+  float crack = max((1.0 - smoothstep(0.4, 1.2, ex)) * openX, (1.0 - smoothstep(0.4, 1.2, ey * 1.3)) * openY);
+  return vec2(crack, kHash(vec2(cx, cy)) - 0.5);
 }`,
       )
       .replace(
@@ -168,7 +189,13 @@ vec4 kRock(vec2 sp) {
   float joint = smoothstep(0.9, 1.0, fract(cy)) * kNoise(vec2(sp.x * 0.05, course)) * near;
   float block = kNoise(vec2(sp.x * 0.12 + course * 7.3, course * 1.7));
   float vcrack = smoothstep(0.9, 0.98, kNoise(vec2(sp.x * 0.35, course * 3.1))) * near;
-  float rockH = strata * 0.35 + grain * 0.35 + block * 0.5 - joint * 0.6 - vcrack * 0.5 - stain * 0.2;
+  // Large blocks, both wall projections blended like the colour; fade once a crack is under a pixel.
+  vec2 bk = (n.y > 0.6) ? vec2(0.0) : (uRockBlend < 0.5 ? kBlocks(sp) : mix(kBlocks(spZ), kBlocks(spX), bwR));
+  float bfade = 1.0 - smoothstep(0.04, 0.11, length(fwidth(sp / 12.0)));
+  float bcrack = bk.x * bfade * (1.0 - cover);
+  rock *= 1.0 + bk.y * 0.16 * (1.0 - cover);
+  rock *= 1.0 - 0.5 * bcrack;
+  float rockH = strata * 0.35 + grain * 0.35 + block * 0.5 - joint * 0.3 - vcrack * 0.25 - stain * 0.2;
   rock *= 1.0 - 0.16 * max(joint, vcrack) * (1.0 - cover);
   col = mix(rock, green, cover) * mix(0.34, 1.0, vInfo.y) * mix(0.42, 1.0, smoothstep(-120.0, 420.0, vKPos.y));
   diffuseColor.rgb = col;
