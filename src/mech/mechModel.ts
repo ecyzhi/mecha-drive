@@ -107,31 +107,7 @@ function shapeBack(pos: THREE.BufferAttribute) {
   pos.needsUpdate = true;
 }
 
-/**
- * Leaves out the sculpt's helmet and its rods: everything over the neck in the middle. The
- * sculpt's helmet is blocky, so the mech wears the coded one instead (`Mech.useModel`).
- */
-function dropHead(g: THREE.BufferGeometry) {
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  const src = g.index ? Array.from(g.index.array) : Array.from({ length: pos.count }, (_, k) => k);
-  const inHead = (i: number) => pos.getY(i) > HEAD_CUT && Math.abs(pos.getX(i)) < 0.09 && pos.getZ(i) > -0.05 && pos.getZ(i) < FACE_Z;
-  const nearHead = (i: number) => pos.getY(i) > HEAD_CUT - 0.02 && Math.abs(pos.getX(i)) < 0.09 && pos.getZ(i) > -0.05 && pos.getZ(i) < FACE_Z + 0.01;
-  const keep: number[] = [];
-  for (let k = 0; k < src.length; k += 3) {
-    // Triangles that cross the cut go too, so no edge of the old face shows under the helmet.
-    const a = src[k], b = src[k + 1], c = src[k + 2];
-    if ((inHead(a) || inHead(b) || inHead(c)) && nearHead(a) && nearHead(b) && nearHead(c)) continue;
-    keep.push(src[k], src[k + 1], src[k + 2]);
-  }
-  g.setIndex(keep);
-}
-
-/** Source-mesh height of the cut between the neck and the helmet. */
-const HEAD_CUT = 0.355;
-/** The sculpt's face, in front of this depth, stays. */
-const FACE_Z = 0.035;
-
-export async function loadMechModel(url: string, height: number, lift: number, opts: { dropHead?: boolean } = {}): Promise<MechModel> {
+export async function loadMechModel(url: string, height: number, lift: number): Promise<MechModel> {
   const gltf = await new GLTFLoader().loadAsync(url);
   let src: THREE.Mesh | undefined;
   gltf.scene.traverse((o) => {
@@ -200,11 +176,20 @@ export async function loadMechModel(url: string, height: number, lift: number, o
     skinIndex[i * 4 + 1] = b2;
     skinWeight[i * 4] = 1 - w2;
     skinWeight[i * 4 + 1] = w2;
+    // The helmet and its horns are one rigid piece: only the neck below them bends.
+    const h = Math.abs(p.x) < 0.1 ? THREE.MathUtils.smoothstep(p.y, 0.372, 0.395) : 0;
+    if (h > 0) {
+      const was = b1 === 1 ? 1 - w2 : b2 === 1 ? w2 : 0;
+      const head = was + (1 - was) * h;
+      skinIndex[i * 4] = 1;
+      skinIndex[i * 4 + 1] = 0;
+      skinWeight[i * 4] = head;
+      skinWeight[i * 4 + 1] = 1 - head;
+    }
   }
 
   // Bake the placement into the vertices so the bones live in the body frame.
   const g = geo.clone();
-  if (opts.dropHead) dropHead(g);
   g.applyMatrix4(new THREE.Matrix4().makeTranslation(0, -bb.min.y, 0));
   g.applyMatrix4(new THREE.Matrix4().makeScale(S, S, S));
   g.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI));
